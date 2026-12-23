@@ -218,6 +218,8 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
   equipe faz o que aceitar na tela de lá, e a leitura seguinte fecha a sugestão. Toda sugestão passa por `conferir`
   (`app/arvore/sugestoes.py`) antes de aparecer. O custo é mostrado antes de cada chamada, e a chamada só sai com a
   confirmação do operador.
+  A aba "Classificar famílias" (`/arvore/familias`) indica uma categoria existente para cada família sem categoria, em lotes, com
+  a lista de categorias em cache. Só uma indicação por família fica aberta ou aceita; a categoria rejeitada não volta para ela.
 - Claude (`app/ia/claude.py`): complemento liga/desliga, nunca dependência. Chave só no `.env` (`ANTHROPIC_API_KEY`), modelo
   no parâmetro `ia_modelo`. Os testes nunca chamam a API de verdade (`httpx2.MockTransport`; o SDK usa `httpx2`). Não mande
   dados de pessoas nem de fornecedores.
@@ -236,7 +238,7 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
 - `app/analise/` — Análise cadastral: `regras.py` (críticas por regra, puras, e o vocabulário aprendido do catálogo),
   `servico.py` (rodada, achados e decisões).
 - `app/arvore/` — Árvore mercadológica: `sugestoes.py` (o que vai ao Claude e a conferência do que volta, puro),
-  `servico.py` (leitura, análise e decisões).
+  `servico.py` (leitura, análise e decisões), `classificacao.py` (a categoria de cada família).
 - `app/ia/` — ligação com o Claude (SDK oficial), com os preços e as mensagens de erro.
 - `app/nfe/` — lê os XMLs das NF-e de entrada (`xml.py`), mantém o índice e cruza com a última entrada do VF
   (`repositorio.py`).

@@ -14,6 +14,9 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e
   antes de mandar. A equipe aceita (e faz na tela do Consinco) ou rejeita, com o motivo; a rejeitada não volta, e a feita
   fecha na leitura seguinte. Nada é gravado no Consinco. Precisa de `ANTHROPIC_API_KEY` no `.env`; sem ela, a árvore
   funciona sem as sugestões. Parâmetros novos: `ia_ligada`, `ia_modelo`, `arvore_tipo` e `arvore_orientacao`.
+- Árvore mercadológica, aba "Classificar famílias": o Claude indica, para cada família sem categoria, uma das que já existem na
+  árvore, com a confiança e a dúvida. A equipe aceita (uma ou as marcadas), troca por outra ou rejeita, com o motivo, e
+  classifica na tela do Consinco. Dá para mandar poucas famílias primeiro, e o custo aparece antes. Nada é gravado no Consinco.
 - Pacotes de conhecimento das APIs do Consinco (`skills/consinco/`) e do Varejo Fácil (`skills/varejofacil/`), em
   formato Agent Skill, um por sistema, para usar em outras IAs e outros projetos: rotas, formatos, comportamentos
   confirmados, limites e armadilhas, com o grau de certeza de cada fato. Sem host, credencial nem dado pessoal.

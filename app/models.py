@@ -400,3 +400,36 @@ SUGESTAO_ANTIGA = "antiga"  # estava aberta e a análise seguinte não repetiu
 ROTULOS_SUGESTAO = {SUGESTAO_ABERTA: "Aberta", SUGESTAO_ACEITA: "Aceita (fazer no Consinco)",
                     SUGESTAO_REJEITADA: "Rejeitada", SUGESTAO_FEITA: "Feita no Consinco",
                     SUGESTAO_ANTIGA: "De análise anterior"}
+
+
+class ArvoreClassificacao(Base):
+    """A categoria indicada para uma família. Uma linha por família e categoria já indicada; `id_categoria` vazio = o
+    Claude não achou nenhuma que sirva. Só uma por família fica aberta ou aceita."""
+
+    __tablename__ = "arvore_classificacao"
+    __table_args__ = (UniqueConstraint("id_familia", "id_categoria"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    id_familia: Mapped[int] = mapped_column(Integer, index=True)
+    id_categoria: Mapped[int | None] = mapped_column(Integer)
+    rodada_id: Mapped[int | None] = mapped_column(ForeignKey("arvore_rodada.id"))  # vazio = escolhida pela equipe
+    situacao: Mapped[str] = mapped_column(String(20), default="aberta", index=True)
+    confianca: Mapped[str] = mapped_column(String(10), default="")  # alta | media | baixa
+    motivo: Mapped[str] = mapped_column(Text, default="")
+    impressao: Mapped[str] = mapped_column(String(64), default="")  # hash do que o Claude viu da família
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    decidido_por: Mapped[str | None] = mapped_column(String(100))
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_decisao: Mapped[str] = mapped_column(Text, default="")
+
+
+# Situações da classificação de uma família
+CLASSE_ABERTA = "aberta"
+CLASSE_ACEITA = "aceita"  # a fazer na tela do Consinco
+CLASSE_REJEITADA = "rejeitada"  # esta categoria não volta para esta família
+CLASSE_SEM_OPCAO = "sem_opcao"  # nenhuma categoria da árvore serve
+CLASSE_FEITA = "feita"  # a leitura seguinte achou a família nesta categoria
+CLASSE_SUBSTITUIDA = "substituida"  # outra indicação, ou a família foi classificada em outra categoria
+ROTULOS_CLASSE = {CLASSE_ABERTA: "Aberta", CLASSE_ACEITA: "Aceita (fazer no Consinco)",
+                  CLASSE_SEM_OPCAO: "Nenhuma serve", CLASSE_REJEITADA: "Rejeitada", CLASSE_FEITA: "Feita no Consinco",
+                  CLASSE_SUBSTITUIDA: "Substituída"}

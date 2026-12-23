@@ -23,6 +23,11 @@
   </div>
 </div>
 
+<nav class="filtros" aria-label="Árvore mercadológica">
+  <a class="ativo" href="/arvore">Árvore e sugestões</a>
+  <a href="/arvore/familias">Classificar famílias ({{ familias.sem_categoria }} sem categoria)</a>
+</nav>
+
 {% if andando %}
 <div class="aviso" id="andamento" aria-live="polite">{{ rodada.etapa }}…</div>
 {% elif rodada and rodada.situacao == "erro" %}

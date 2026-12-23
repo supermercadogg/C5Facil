@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 from app import models as m
-from app.arvore import servico
+from app.arvore import classificacao, servico
 from app.conectores.consinco import Credencial
 from app.ia.claude import ErroIA
 from app.parametros import carregar
@@ -16,17 +16,25 @@ from app.web.base import avisar, consinco_de, em_segundo_plano, operador, tela
 rotas = APIRouter(prefix="/arvore")
 
 
-def _voltar() -> RedirectResponse:
-    return RedirectResponse("/arvore", status_code=303)
+def _voltar(destino: str = "/arvore") -> RedirectResponse:
+    return RedirectResponse(destino, status_code=303)
+
+
+async def _ia(request: Request, s: AsyncSession) -> dict:
+    params = await carregar(s)
+    return {"ia_ligada": str(params.get("ia_ligada") or "").strip().upper() == "S",
+            "ia_chave": request.app.state.claude.disponivel}
+
+
+def _limite(texto: str) -> int | None:
+    return int(texto) if texto.strip().isdigit() and int(texto) > 0 else None
 
 
 @rotas.get("")
 async def inicio(request: Request, _=Depends(operador), s: AsyncSession = Depends(db.sessao)):
-    params = await carregar(s)
-    ligada = str(params.get("ia_ligada") or "").strip().upper() == "S"
     return tela(request, "arvore/inicio.html", leitura=await servico.ultima(s, servico.LEITURA, servico.PRONTO),
                 analise=await servico.ultima(s, servico.ANALISE, servico.PRONTO), rodada=await servico.ultima(s),
-                custo_total=await servico.custo_total(s), ia_ligada=ligada, ia_chave=request.app.state.claude.disponivel,
+                custo_total=await servico.custo_total(s), **await _ia(request, s), familias=await classificacao.resumo(s),
                 situacoes=list(m.ROTULOS_SUGESTAO.items()))
 
 
@@ -83,3 +91,63 @@ async def decidir(sugestao_id: int, acao: str = Form(...), motivo: str = Form(""
     except ValueError as e:
         return JSONResponse({"erro": str(e)}, status_code=409)
     return JSONResponse({"sugestao": servico.linha_sugestao(x)})
+
+
+# --- Classificação das famílias ---
+
+@rotas.get("/familias")
+async def familias(request: Request, _=Depends(operador), s: AsyncSession = Depends(db.sessao)):
+    return tela(request, "arvore/familias.html", rodada=await servico.ultima(s),
+                leitura=await servico.ultima(s, servico.LEITURA, servico.PRONTO),
+                analise=await servico.ultima(s, servico.FAMILIAS), familias=await classificacao.resumo(s),
+                custo_total=await servico.custo_total(s), **await _ia(request, s),
+                situacoes=list(m.ROTULOS_CLASSE.items()))
+
+
+@rotas.get("/familias/dados")
+async def familias_dados(_=Depends(operador), s: AsyncSession = Depends(db.sessao)):
+    return JSONResponse(await classificacao.dados(s))
+
+
+@rotas.post("/familias/estimar")
+async def familias_estimar(request: Request, limite: str = Form(""), _=Depends(operador),
+                           s: AsyncSession = Depends(db.sessao)):
+    try:
+        return JSONResponse(await classificacao.estimar(s, request.app.state.claude, _limite(limite)))
+    except (servico.Impedido, ErroIA) as e:
+        return JSONResponse({"erro": e.mensagem}, status_code=409)
+
+
+@rotas.post("/familias/classificar")
+async def familias_classificar(request: Request, limite: str = Form(""), cred: Credencial = Depends(operador),
+                               s: AsyncSession = Depends(db.sessao)):
+    estado = request.app.state
+    try:
+        rodada, pedido = await classificacao.comecar(s, estado.claude, cred.usuario, _limite(limite))
+    except servico.Impedido as e:
+        avisar(request, e.mensagem, "erro")
+        return _voltar("/arvore/familias")
+    em_segundo_plano(request, classificacao.classificar(rodada.id, pedido, estado.claude, estado.fabrica))
+    return _voltar("/arvore/familias")
+
+
+@rotas.post("/familias/decidir")
+async def familias_decidir(ids: str = Form(...), acao: str = Form(...), motivo: str = Form(""),
+                           cred: Credencial = Depends(operador), s: AsyncSession = Depends(db.sessao)):
+    """`ids` separados por vírgula: um campo só, porque o formulário tem limite de campos."""
+    try:
+        decididas = await classificacao.decidir(s, [int(i) for i in ids.split(",") if i.strip().isdigit()], acao,
+                                                cred.usuario, motivo)
+    except ValueError as e:
+        return JSONResponse({"erro": str(e)}, status_code=409)
+    return JSONResponse({"decididas": len(decididas)} | await classificacao.dados(s))
+
+
+@rotas.post("/familias/{classificacao_id}/trocar")
+async def familias_trocar(classificacao_id: int, categoria: int = Form(...), cred: Credencial = Depends(operador),
+                          s: AsyncSession = Depends(db.sessao)):
+    try:
+        await classificacao.trocar(s, classificacao_id, categoria, cred.usuario)
+    except ValueError as e:
+        return JSONResponse({"erro": str(e)}, status_code=409)
+    return JSONResponse(await classificacao.dados(s))

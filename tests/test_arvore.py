@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app import models as m
+from app.arvore import classificacao as cl
 from app.arvore import servico
 from app.arvore import sugestoes as sug
 from app.arvore.sugestoes import Arvore, Categoria, Familia, RespostaArvore
@@ -44,15 +45,19 @@ class FakeClaude:
         self.corpo: dict | str = {"resumo": "A árvore está quase vazia.", "sugestoes": []}
         self.stop_reason = "end_turn"
         self.erro: tuple[int, str] | None = None
+        self.falhar_apos: int | None = None  # número de pedidos aceitos antes de responder 500
         self.pedidos: list[httpx2.Request] = []
 
     def __call__(self, req: httpx2.Request) -> httpx2.Response:
         self.pedidos.append(req)
         if self.erro:
             return httpx2.Response(self.erro[0], json={"type": "error", "error": {"type": "x", "message": self.erro[1]}})
+        if self.falhar_apos is not None and len(self.pedidos) > self.falhar_apos:
+            return httpx2.Response(500, json={"type": "error", "error": {"type": "x", "message": "x"}})
         if req.url.path.endswith("/count_tokens"):
             return httpx2.Response(200, json={"input_tokens": 50_000})
-        texto = self.corpo if isinstance(self.corpo, str) else json.dumps(self.corpo)
+        corpo = self.corpo(req) if callable(self.corpo) else self.corpo
+        texto = corpo if isinstance(corpo, str) else json.dumps(corpo)
         eventos = [
             ("message_start", {"message": {
                 "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],
@@ -246,7 +251,7 @@ async def test_a_classificar_e_do_consinco(fake_consinco, fake_vf, sessao_consin
     assert [c["id"] for c in d["categorias"] if c["sistema"]] == [1, 2]
     assert {f["id"]: f["categoria"] for f in d["familias"]} == {70: 2, 71: 542}
 
-    arvore, familias = await servico._arvore(s), await servico._familias(s)
+    arvore, familias = await servico.arvore_da_copia(s), await servico.familias_da_copia(s)
     validas, descartadas = sug.conferir(resposta(
         s_ia("inativar", categoria_id=1), s_ia("renomear", categoria_id=2, nome="NOVAS"),
         s_ia("criar", nome="PADARIA", pai="1"), s_ia("mover", categoria_id=540, pai="2"),
@@ -262,7 +267,7 @@ async def test_a_classificar_e_do_consinco(fake_consinco, fake_vf, sessao_consin
 async def test_pedido_ao_claude(claude, fake_claude):
     fake_claude.corpo = {"resumo": "Boa.", "sugestoes": [s_ia("inativar", categoria_id=6)]}
     r = await claude.perguntar("claude-opus-5-5", "sistema", "dados", RespostaArvore)
-    assert r.conteudo.sugestoes[0].categoria_id == 6 and (r.tokens_entrada, r.tokens_saida) == (50_000, 10_000)
+    assert r.conteudo.sugestoes[0].categoria_id == 6 and (r.uso.tokens_entrada, r.uso.saida) == (50_000, 10_000)
     pedido = fake_claude.pedidos[0]
     corpo = json.loads(pedido.content)
     assert corpo["model"] == "claude-opus-5-5" and corpo["stream"] is True and corpo["fallbacks"] == "default"
@@ -398,4 +403,170 @@ def test_tela_da_arvore(vf, consinco, database_url, fake_consinco, fake_vf, clau
         r = cliente.post(f"/arvore/sugestoes/{x['id']}", data={"acao": "aceitar"})
         assert r.json()["sugestao"]["situacao"] == "aceita"
         assert cliente.post("/arvore/sugestoes/999", data={"acao": "aceitar"}).status_code == 409
+    assert fake_consinco.escritas == []
+
+
+# --- classificação das famílias ---
+
+def indicar(*indicacoes):
+    """[(família, categoria, confiança, motivo)] no formato da resposta."""
+    return {"classificacoes": [dict(zip(("familia_id", "categoria_id", "confianca", "motivo"), i)) for i in indicacoes]}
+
+
+async def preparar_classificacao(s, fake_consinco, fake_vf, sessao_consinco, vf, fabrica, extras=0):
+    preencher(fake_consinco, fake_vf)
+    fake_consinco.categorias += [cat(970, "OLEOS", 945, 2, "S"), cat(1, " A CLASSIFICAR", status="F"),
+                                 cat(2, "FAMILIAS", 1, 2, "S", status="F"), cat(961, "CANETAS", 960, 2, "S")]
+    fake_consinco.familia_categorias.append(vinculo(70, 2))
+    await catalogo(s)
+    s.add(m.CatalogoFamilia(id_familia=70, nome="PILHA AA", ncm="85061000"))
+    s.add_all(m.CatalogoFamilia(id_familia=1000 + i, nome=f"PRODUTO {i}") for i in range(extras))
+    await s.commit()
+    await ler(s, fabrica, sessao_consinco, vf)
+
+
+async def classificar(s, fabrica, claude, limite=None):
+    rodada, pedido = await cl.comecar(s, claude, "fulano", limite)
+    await cl.classificar(rodada.id, pedido, claude, fabrica)
+    await s.refresh(rodada)
+    return rodada
+
+
+async def classes(s):
+    s.expire_all()
+    return {(x.id_familia, x.id_categoria): x.situacao for x in (await s.scalars(select(m.ArvoreClassificacao))).all()}
+
+
+async def test_classifica_so_o_que_falta_e_confere_a_resposta(fake_consinco, fake_vf, sessao_consinco, vf, fabrica, s, claude,
+                                                              fake_claude):
+    await preparar_classificacao(s, fake_consinco, fake_vf, sessao_consinco, vf, fabrica)
+    fake_claude.corpo = indicar((55, 970, "alta", ""), (55, 951, "baixa", "repetida"), (70, None, "baixa", "Falta PILHAS"),
+                                (46, 970, "alta", "já classificada"), (999, 970, "alta", "não existe"))
+    rodada = await classificar(s, fabrica, claude)
+
+    assert rodada.situacao == "pronto" and rodada.mensagem == "1 família(s) com categoria indicada e 1 em que nenhuma serve."
+    assert await classes(s) == {(55, 970): "aberta", (70, None): "sem_opcao"}
+    pedido = json.loads(fake_claude.pedidos[-1].content)
+    fixo, texto = pedido["system"][1], pedido["messages"][0]["content"]
+    assert fixo["cache_control"] == {"type": "ephemeral"}
+    assert "MERCEARIA › DOCES\n  951 CHOCOLATES" in fixo["text"] and "970 OLEOS" in fixo["text"]
+    assert "CANETAS" not in fixo["text"] and "FAMILIAS" not in fixo["text"]  # ramo inativo; do próprio Consinco
+    assert "CHOCOLATE NESTLE PRESTIGIO 33G | 951" in fixo["text"]  # exemplo: já classificada pela equipe
+    assert "55 | OLEO DE SOJA | 15079011" in texto and "PRESTIGIO" not in texto
+    with pytest.raises(servico.Impedido, match="já têm uma indicação"):
+        await cl.montar_pedido(s, claude)
+
+    # Categoria nova na árvore: a que não tinha opção volta a ser perguntada; a aberta, não.
+    fake_consinco.categorias.append(cat(980, "PILHAS", 945, 2, "S"))
+    await ler(s, fabrica, sessao_consinco, vf)
+    assert [f.id for f in (await cl.montar_pedido(s, claude)).familias] == [70]
+    assert fake_consinco.escritas == []
+
+
+async def test_decisoes_da_equipe(fake_consinco, fake_vf, sessao_consinco, vf, fabrica, s, claude, fake_claude):
+    await preparar_classificacao(s, fake_consinco, fake_vf, sessao_consinco, vf, fabrica)
+    fake_claude.corpo = indicar((55, 951, "baixa", "Dúvida"), (70, 951, "baixa", ""))
+    await classificar(s, fabrica, claude)
+    ids = {x.id_familia: x.id for x in (await s.scalars(select(m.ArvoreClassificacao))).all()}
+
+    with pytest.raises(ValueError, match="motivo"):
+        await cl.decidir(s, [ids[55]], "rejeitar", "fulano")
+    with pytest.raises(ValueError, match="da lista"):
+        await cl.trocar(s, ids[55], 945, "fulano")  # não aceita família
+    await cl.trocar(s, ids[55], 970, "fulano")
+    assert await classes(s) == {(55, 951): "rejeitada", (55, 970): "aceita", (70, 951): "aberta"}
+    with pytest.raises(ValueError, match="outra indicação"):
+        await cl.decidir(s, [ids[55]], "reabrir", "fulano")
+    assert len(await cl.decidir(s, [ids[55], ids[70]], "aceitar", "fulano")) == 1  # a rejeitada não é aceita em grupo
+
+    # Rejeitada: a família é perguntada de novo, com o motivo, e a mesma categoria não volta.
+    await cl.decidir(s, [ids[70]], "rejeitar", "fulano", "Pilha não é doce")
+    pedido = await cl.montar_pedido(s, claude)
+    assert [f.id for f in pedido.familias] == [70]
+    assert "MERCEARIA › DOCES › CHOCOLATES (Pilha não é doce)" in pedido.texto(pedido.familias)
+    assert "OLEO DE SOJA | 970 | MERCEARIA › OLEOS" in pedido.fixo  # a decisão vira exemplo
+    fake_claude.corpo = indicar((70, 951, "alta", ""))
+    rodada = await classificar(s, fabrica, claude)
+    assert "1 sem resposta que sirva" in rodada.mensagem and (await classes(s))[(70, 951)] == "rejeitada"
+
+    # A equipe classificou no Consinco: uma como combinado, a outra em outra categoria.
+    fake_claude.corpo = indicar((70, 970, "media", ""))
+    await classificar(s, fabrica, claude)
+    fake_consinco.familia_categorias += [vinculo(55, 970), vinculo(70, 951)]
+    rodada = await ler(s, fabrica, sessao_consinco, vf)
+    assert "1 classificação(ões) aceita(s) já feita(s)" in rodada.mensagem
+    assert await classes(s) == {(55, 951): "rejeitada", (55, 970): "feita", (70, 951): "rejeitada", (70, 970): "substituida"}
+    assert fake_consinco.escritas == []
+
+
+async def test_lotes_custo_e_falha_no_meio(fake_consinco, fake_vf, sessao_consinco, vf, fabrica, s, claude, fake_claude,
+                                           monkeypatch):
+    monkeypatch.setattr(cl, "FAMILIAS_POR_LOTE", 10)
+    await preparar_classificacao(s, fake_consinco, fake_vf, sessao_consinco, vf, fabrica, extras=28)  # 30 sem categoria
+    fake_claude.corpo = lambda req: indicar(*(
+        (int(linha.split(" | ")[0]), 970, "alta", "") for linha in json.loads(req.content)["messages"][0]["content"].splitlines()
+        if linha.split(" | ")[0].isdigit()))
+
+    e = await cl.estimar(s, claude)
+    assert (e["familias"], e["lotes"], e["previsto"]) == (30, 3, None) and e["minimo"] < e["maximo"]
+    rodada = await classificar(s, fabrica, claude, limite=5)
+    assert rodada.dados["respondidas"] == 5 and rodada.custo == pytest.approx(0.40)
+    e = await cl.estimar(s, claude)
+    assert e["familias"] == 25 and e["previsto"] is not None
+
+    fake_claude.falhar_apos = len(fake_claude.pedidos) + 1  # o primeiro lote passa, os outros não
+    rodada = await classificar(s, fabrica, claude)
+    assert rodada.situacao == "erro" and "10 família(s) com categoria indicada; as outras ficaram" in rodada.mensagem
+    assert rodada.custo == pytest.approx(0.40)  # só o lote que respondeu
+    fake_claude.falhar_apos = None
+    rodada = await classificar(s, fabrica, claude)
+    assert rodada.situacao == "pronto" and rodada.dados["respondidas"] == 15
+    assert len(await classes(s)) == 30
+
+
+async def test_resposta_que_nao_serviu_tambem_entra_no_custo(fake_consinco, fake_vf, sessao_consinco, vf, fabrica, s, claude,
+                                                             fake_claude):
+    await preparar_classificacao(s, fake_consinco, fake_vf, sessao_consinco, vf, fabrica)
+    fake_claude.stop_reason = "max_tokens"
+    rodada = await classificar(s, fabrica, claude)
+    assert rodada.situacao == "erro" and rodada.custo == pytest.approx(0.40) and await classes(s) == {}
+
+
+def test_custo_com_cache():
+    # US$ 4 por milhão: 1 milhão gravado no cache custa 5; lido, 0,20.
+    assert custo("claude-opus-5-5", 0, 0, cache_gravado=1_000_000) == pytest.approx(5)
+    assert custo("claude-opus-5-5", 0, 0, cache_lido=1_000_000) == pytest.approx(0.20)
+
+
+def test_tela_de_classificar(vf, consinco, database_url, fake_consinco, fake_vf, claude, fake_claude):
+    preencher(fake_consinco, fake_vf)
+    fake_consinco.categorias.append(cat(970, "OLEOS", 945, 2, "S"))
+    fake_claude.corpo = indicar((55, 951, "media", "Dúvida"))
+
+    def esperar(cliente, rota):
+        for _ in range(100):
+            if (r := cliente.get(rota).json())["situacao"] != "andamento":
+                return r
+            time.sleep(0.05)
+        raise AssertionError("não terminou")
+
+    with TestClient(criar_app(vf=vf, consinco=consinco, database_url=database_url, claude=claude)) as cliente:
+        cliente.post("/entrar", data={"usuario": "fulano", "senha": "certa", "volta": "/"})
+        assert "ainda não foi lida" in cliente.get("/arvore/familias").text
+        cliente.post("/arvore/ler")
+        esperar(cliente, "/arvore/situacao")
+        cliente.post("/listagem/sincronizar")
+        esperar(cliente, "/listagem/situacao")
+        assert "Classificar famílias (1 sem categoria)" in cliente.get("/arvore").text
+        assert cliente.post("/arvore/familias/estimar", data={"limite": "50"}).json()["familias"] == 1
+        cliente.post("/arvore/familias/classificar", data={"limite": "50"})
+        assert esperar(cliente, "/arvore/situacao")["situacao"] == "pronto"
+        assert "0 ainda sem indicação" in cliente.get("/arvore/familias").text
+        d = cliente.get("/arvore/familias/dados").json()
+        assert d["linhas"][0]["caminho"] == "MERCEARIA › DOCES › CHOCOLATES"
+        assert {c["id"] for c in d["categorias"]} == {951, 970}
+        x = d["linhas"][0]["id"]
+        assert cliente.post("/arvore/familias/decidir", data={"ids": str(x), "acao": "rejeitar"}).status_code == 409
+        r = cliente.post(f"/arvore/familias/{x}/trocar", data={"categoria": "970"}).json()
+        assert {(li["categoria"], li["situacao"]) for li in r["linhas"]} == {(951, "rejeitada"), (970, "aceita")}
     assert fake_consinco.escritas == []

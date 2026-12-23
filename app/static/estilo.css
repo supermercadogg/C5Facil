@@ -248,3 +248,5 @@ table.analise .mensagem-linha { display: block; font-size: .76rem; white-space: 
 .alerta-sugestao { padding: 6px 10px; border-radius: 6px; background: var(--alerta-fundo); color: var(--alerta); }
 .sugestao .mensagem-linha { flex-basis: 100%; color: var(--erro); font-size: .85rem; }
 .resumo-ia { margin: 0; white-space: pre-line; }
+table.classificacao td.acoes-achado input { width: 340px; }
+table.classificacao td small.motivo-ia { color: var(--alerta); }

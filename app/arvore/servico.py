@@ -1,6 +1,6 @@
 """Árvore mercadológica (docs/arvore-mercadologica.md): a cópia da árvore do Consinco e as sugestões do Claude.
 
-Duas tarefas em segundo plano, uma de cada vez (`arvore_rodada`):
+Tarefas em segundo plano, uma de cada vez (`arvore_rodada`; a classificação das famílias é outra, em classificacao.py):
 - ler: lê as categorias e os vínculos das famílias no Consinco e os grupos no Varejo Fácil, e troca a cópia de uma vez;
 - analisar: manda a cópia ao Claude, confere a resposta e guarda as sugestões para a equipe decidir.
 Só leitura no Consinco e no Varejo Fácil: a equipe faz o que aceitar na tela do Consinco."""
@@ -19,13 +19,13 @@ from app.arvore import sugestoes as sug
 from app.conectores.consinco import SessaoConsinco
 from app.conectores.erros import ErroConector
 from app.conectores.varejofacil import VarejoFacil
-from app.ia.claude import MAX_TOKENS, MODELOS, Claude, ErroIA, custo
+from app.ia.claude import MAX_TOKENS, Claude, ErroIA, Uso, custo
 from app.models import agora
 from app.parametros import carregar
 
 log = logging.getLogger(__name__)
 
-LEITURA, ANALISE = "leitura", "analise"
+LEITURA, ANALISE, FAMILIAS = "leitura", "analise", "familias"  # FAMILIAS: app/arvore/classificacao.py
 ANDAMENTO, PRONTO, ERRO = "andamento", "pronto", "erro"
 ACOES = {"aceitar": m.SUGESTAO_ACEITA, "rejeitar": m.SUGESTAO_REJEITADA, "reabrir": m.SUGESTAO_ABERTA}
 ROTULOS_ACAO = {"criar": "Criar", "renomear": "Renomear", "mover": "Mover", "juntar": "Juntar", "inativar": "Inativar"}
@@ -68,13 +68,13 @@ async def comecar(s: AsyncSession, tipo: str, usuario: str, **campos) -> m.Arvor
         return rodada
 
 
-async def _etapa(fabrica, rodada_id: int, texto: str) -> None:
+async def etapa(fabrica, rodada_id: int, texto: str) -> None:
     async with fabrica() as s:
         await s.execute(update(m.ArvoreRodada).where(m.ArvoreRodada.id == rodada_id).values(etapa=texto))
         await s.commit()
 
 
-async def _encerrar_com_erro(fabrica, rodada_id: int, mensagem: str) -> None:
+async def encerrar_com_erro(fabrica, rodada_id: int, mensagem: str) -> None:
     async with fabrica() as s:
         await s.execute(update(m.ArvoreRodada).where(m.ArvoreRodada.id == rodada_id).values(
             situacao=ERRO, etapa="", mensagem=mensagem, concluido_em=agora()))
@@ -105,9 +105,11 @@ def categoria_de_cada_familia(vinculos: list[dict], categorias: dict[int, m.Cata
 
 
 async def ler(rodada_id: int, consinco: SessaoConsinco, vf: VarejoFacil, fabrica: async_sessionmaker[AsyncSession]) -> None:
+    from app.arvore import classificacao  # ele usa este módulo
+
     def andamento(texto: str):
         async def ao_ler(total: int) -> None:
-            await _etapa(fabrica, rodada_id, f"{texto}: {total}")
+            await etapa(fabrica, rodada_id, f"{texto}: {total}")
         return ao_ler
 
     try:
@@ -125,7 +127,7 @@ async def ler(rodada_id: int, consinco: SessaoConsinco, vf: VarejoFacil, fabrica
         vinculos = await consinco.familias_das_categorias(divisao, ao_ler=andamento("Lendo as famílias das categorias"))
         por_familia = categoria_de_cada_familia(vinculos, categorias)
 
-        await _etapa(fabrica, rodada_id, "Lendo as seções e os grupos do Varejo Fácil")
+        await etapa(fabrica, rodada_id, "Lendo as seções e os grupos do Varejo Fácil")
         aviso = ""
         try:
             grupos = await vf.arvore_mercadologica()
@@ -143,22 +145,25 @@ async def ler(rodada_id: int, consinco: SessaoConsinco, vf: VarejoFacil, fabrica
             s.add_all(m.CatalogoFamiliaCategoria(id_familia=f, id_categoria=c) for f, c in por_familia.items())
             await s.flush()
             feitas = await _fechar_feitas(s)
+            classificadas = await classificacao.fechar(s)
             rodada = await s.get(m.ArvoreRodada, rodada_id)
             rodada.dados = {"varejo_facil": grupos}
             rodada.situacao, rodada.etapa, rodada.concluido_em = PRONTO, "", agora()
             rodada.mensagem = (f"{len(categorias)} categoria(s) e {len(por_familia)} família(s) classificada(s)."
-                               + (f" {feitas} sugestão(ões) já feita(s) no Consinco." if feitas else "") + aviso)
+                               + (f" {feitas} sugestão(ões) já feita(s) no Consinco." if feitas else "")
+                               + (f" {classificadas} classificação(ões) aceita(s) já feita(s) no Consinco." if classificadas
+                                  else "") + aviso)
             await s.commit()
     except (ErroConector, Impedido) as e:
-        await _encerrar_com_erro(fabrica, rodada_id, f"{e.mensagem} A árvore continua a da leitura anterior.")
+        await encerrar_com_erro(fabrica, rodada_id, f"{e.mensagem} A árvore continua a da leitura anterior.")
     except Exception:
         log.exception("leitura da árvore mercadológica")
-        await _encerrar_com_erro(fabrica, rodada_id, "A leitura parou por um erro inesperado do C5Facil. A árvore continua "
+        await encerrar_com_erro(fabrica, rodada_id, "A leitura parou por um erro inesperado do C5Facil. A árvore continua "
                                  "a da leitura anterior. Tente de novo; se repetir, avise o suporte.")
 
 
 async def _fechar_feitas(s: AsyncSession) -> int:
-    arvore = await _arvore(s)
+    arvore = await arvore_da_copia(s)
     n = 0
     for x in (await s.scalars(select(m.ArvoreSugestao).where(
             m.ArvoreSugestao.situacao.in_((m.SUGESTAO_ABERTA, m.SUGESTAO_ACEITA))))).all():
@@ -170,7 +175,7 @@ async def _fechar_feitas(s: AsyncSession) -> int:
 
 # --- Dados da análise ---
 
-async def _arvore(s: AsyncSession) -> sug.Arvore:
+async def arvore_da_copia(s: AsyncSession) -> sug.Arvore:
     return sug.Arvore([sug.Categoria(id=c.id_categoria, pai=c.id_pai, nome=c.nome, aceita_familia=c.aceita_familia,
                                      ativa=c.status != "I", do_sistema=c.status not in ("A", "I"))
                        for c in (await s.scalars(select(m.CatalogoCategoria))).all()])
@@ -195,7 +200,7 @@ async def _grupos_vf_das_familias(s: AsyncSession) -> dict[int, str]:
     return {f: max(sorted(grupos), key=grupos.get) for f, grupos in contagem.items()}
 
 
-async def _familias(s: AsyncSession, com_grupo_vf: bool = False) -> list[sug.Familia]:
+async def familias_da_copia(s: AsyncSession, com_grupo_vf: bool = False) -> list[sug.Familia]:
     categoria = dict((await s.execute(select(m.CatalogoFamiliaCategoria.id_familia,
                                              m.CatalogoFamiliaCategoria.id_categoria))).all())
     grupos = await _grupos_vf_das_familias(s) if com_grupo_vf else {}
@@ -221,7 +226,8 @@ class Pedido:
     familias: list[sug.Familia]
 
 
-async def montar_pedido(s: AsyncSession, claude: Claude) -> Pedido:
+async def exigir_ia(s: AsyncSession, claude: Claude) -> tuple[dict, m.ArvoreRodada]:
+    """O que toda análise precisa: Claude ligado e com chave, e a árvore lida. Devolve (parâmetros, última leitura)."""
     params = await carregar(s)
     if str(params.get("ia_ligada") or "").strip().upper() != "S":
         raise Impedido("O uso do Claude está desligado (parâmetro ia_ligada nas Configurações).")
@@ -230,10 +236,20 @@ async def montar_pedido(s: AsyncSession, claude: Claude) -> Pedido:
     leitura = await ultima(s, LEITURA, PRONTO)
     if leitura is None:
         raise Impedido("A árvore ainda não foi lida: clique em “Ler a árvore do Consinco” primeiro.")
-    familias = await _familias(s, com_grupo_vf=True)
+    return params, leitura
+
+
+async def familias_para_analise(s: AsyncSession) -> list[sug.Familia]:
+    familias = await familias_da_copia(s, com_grupo_vf=True)
     if not familias:
         raise Impedido("A Listagem de produtos e famílias está vazia: sincronize com o Consinco primeiro.")
-    arvore = await _arvore(s)
+    return familias
+
+
+async def montar_pedido(s: AsyncSession, claude: Claude) -> Pedido:
+    params, leitura = await exigir_ia(s, claude)
+    familias = await familias_para_analise(s)
+    arvore = await arvore_da_copia(s)
     decididas = (await s.scalars(select(m.ArvoreSugestao).where(
         m.ArvoreSugestao.situacao.in_((m.SUGESTAO_REJEITADA, m.SUGESTAO_ACEITA))).order_by(m.ArvoreSugestao.id))).all()
     texto = sug.montar_texto(
@@ -276,16 +292,15 @@ async def analisar(rodada_id: int, pedido: Pedido, claude: Claude, fabrica: asyn
         nonlocal ultimo_aviso
         if time.monotonic() - ultimo_aviso >= 2:
             ultimo_aviso = time.monotonic()
-            await _etapa(fabrica, rodada_id, f"O Claude está escrevendo as sugestões ({letras} letras)")
+            await etapa(fabrica, rodada_id, f"O Claude está escrevendo as sugestões ({letras} letras)")
 
     try:
-        await _etapa(fabrica, rodada_id, "O Claude está analisando a árvore. Pode levar alguns minutos")
+        await etapa(fabrica, rodada_id, "O Claude está analisando a árvore. Pode levar alguns minutos")
         r = await claude.perguntar(pedido.modelo, sug.SISTEMA, pedido.texto, sug.RespostaArvore, ao_escrever)
         async with fabrica() as s:
             rodada = await s.get(m.ArvoreRodada, rodada_id)
             rodada.dados, rodada.resumo = r.conteudo.model_dump(), r.conteudo.resumo.strip()
-            rodada.modelo, rodada.tokens_entrada, rodada.tokens_saida = r.modelo, r.tokens_entrada, r.tokens_saida
-            rodada.custo = custo(r.modelo if r.modelo in MODELOS else pedido.modelo, r.tokens_entrada, r.tokens_saida)
+            somar_uso(rodada, r.uso, pedido.modelo)
             await s.commit()  # o que foi pago fica registrado, mesmo que a conferência falhe
             validas, descartadas = sug.conferir(r.conteudo, pedido.arvore, pedido.familias)
             for d in descartadas:
@@ -297,11 +312,25 @@ async def analisar(rodada_id: int, pedido: Pedido, claude: Claude, fabrica: asyn
                                   if descartadas else ""))
             await s.commit()
     except ErroIA as e:
-        await _encerrar_com_erro(fabrica, rodada_id, f"{e.mensagem} As sugestões continuam as da análise anterior.")
+        if e.uso:
+            async with fabrica() as s:
+                somar_uso(await s.get(m.ArvoreRodada, rodada_id), e.uso, pedido.modelo)
+                await s.commit()
+        await encerrar_com_erro(fabrica, rodada_id, f"{e.mensagem} As sugestões continuam as da análise anterior.")
     except Exception:
         log.exception("análise da árvore mercadológica")
-        await _encerrar_com_erro(fabrica, rodada_id, "A análise parou por um erro inesperado do C5Facil. As sugestões "
+        await encerrar_com_erro(fabrica, rodada_id, "A análise parou por um erro inesperado do C5Facil. As sugestões "
                                  "continuam as da análise anterior. Tente de novo; se repetir, avise o suporte.")
+
+
+def somar_uso(rodada: m.ArvoreRodada, uso: Uso, pedido: str) -> None:
+    """Acrescenta à rodada o que uma chamada gastou."""
+    rodada.modelo = uso.modelo
+    rodada.tokens_entrada = (rodada.tokens_entrada or 0) + uso.tokens_entrada
+    rodada.tokens_saida = (rodada.tokens_saida or 0) + uso.saida
+    valor = uso.custo(pedido)
+    if valor is not None:
+        rodada.custo = (rodada.custo or 0.0) + valor
 
 
 async def _guardar(s: AsyncSession, rodada_id: int, validas: list[sug.Sugestao]) -> tuple[int, int]:
@@ -360,13 +389,13 @@ def linha_sugestao(x: m.ArvoreSugestao) -> dict:
 
 
 async def dados(s: AsyncSession) -> dict:
-    arvore = await _arvore(s)
+    arvore = await arvore_da_copia(s)
     sugestoes = (await s.scalars(select(m.ArvoreSugestao).order_by(m.ArvoreSugestao.rodada_id.desc(),
                                                                    m.ArvoreSugestao.ordem))).all()
     return {
         "categorias": [{"id": c.id, "pai": c.pai if c.pai in arvore.por_id else None, "nome": c.nome,
                         "aceita": c.aceita_familia, "ativa": c.ativa, "sistema": arvore.protegida(c.id)} for c in arvore.em_ordem()],
-        "familias": [{"id": f.id, "nome": f.nome, "categoria": f.categoria} for f in await _familias(s)],
+        "familias": [{"id": f.id, "nome": f.nome, "categoria": f.categoria} for f in await familias_da_copia(s)],
         "sugestoes": [linha_sugestao(x) for x in sugestoes],
     }
 

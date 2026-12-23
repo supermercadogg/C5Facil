@@ -1,0 +1,297 @@
+{% extends "base.html" %}
+{% from "_info.html" import info %}
+{% block titulo %}Classificar famílias · C5Facil{% endblock %}
+{% block largura %}largo{% endblock %}
+{% set andando = rodada and rodada.situacao == "andamento" %}
+{% block conteudo %}
+<div class="cabecalho-listagem">
+  <div>
+    <h1>Classificar famílias{{ info('arvore:familias') }}</h1>
+    <p class="dica">O Claude indica, para cada família sem categoria, uma das que já existem na árvore. Aceite, troque por outra
+      ou rejeite. Nada é gravado no Consinco: classifique na tela de lá as que aceitar, e a próxima leitura da árvore fecha
+      cada uma sozinha.</p>
+    <p class="dica">{{ familias.sem_categoria }} família(s) sem categoria no Consinco; {{ familias.faltam }} ainda sem indicação.
+      {% if analise and analise.situacao == "pronto" %}<br>Última vez em {{ analise.concluido_em|data_hora }}, por {{ analise.iniciado_por }}: {{ analise.mensagem }}
+        {% if analise.custo is not none %}Custou cerca de US$ {{ ("%.2f"|format(analise.custo))|replace(".", ",") }}; tudo com o Claude até hoje, US$ {{ ("%.2f"|format(custo_total))|replace(".", ",") }}.{% endif %}{% endif %}</p>
+  </div>
+  <div class="acoes arvore-botoes">
+    <form method="post" action="/arvore/ler"><button type="submit" class="secundario" {{ "disabled" if andando }}>Ler a árvore do Consinco</button></form>
+    <button type="button" id="abrir" {{ "disabled" if andando or not leitura or not ia_ligada or not ia_chave or not familias.faltam }}>Classificar com o Claude</button>
+  </div>
+</div>
+
+<nav class="filtros" aria-label="Árvore mercadológica">
+  <a href="/arvore">Árvore e sugestões</a>
+  <a class="ativo" href="/arvore/familias">Classificar famílias ({{ familias.sem_categoria }} sem categoria)</a>
+</nav>
+
+{% if andando %}
+<div class="aviso" id="andamento" aria-live="polite">{{ rodada.etapa }}…</div>
+{% elif rodada and rodada.situacao == "erro" %}
+<div class="aviso erro">{{ rodada.mensagem }}</div>
+{% endif %}
+{% if not leitura %}
+<div class="aviso">A árvore ainda não foi lida: clique em “Ler a árvore do Consinco” primeiro.</div>
+{% elif not ia_ligada %}
+<div class="aviso">O Claude está desligado (parâmetro <code>ia_ligada</code> nas Configurações).</div>
+{% elif not ia_chave %}
+<div class="aviso">Para ter as indicações, falta a chave do Claude (<code>ANTHROPIC_API_KEY</code>) no .env do servidor.</div>
+{% endif %}
+
+<div class="barra-listagem">
+  <label class="busca-rapida">Busca rápida
+    <input type="search" id="busca" placeholder="Digite parte do nome, do número, da categoria…" autocomplete="off">
+  </label>
+  <label class="filtro-select">Confiança
+    <select id="confianca"><option value="">Todas</option><option value="alta">Alta</option><option value="media">Média</option><option value="baixa">Baixa</option></select>
+  </label>
+  <button type="button" id="aceitar-marcadas" disabled>Aceitar as marcadas</button>
+  <span id="contagem" class="dica" aria-live="polite"></span>
+</div>
+<nav class="filtros" id="situacoes" aria-label="Filtrar pela situação"></nav>
+<p id="erro" class="aviso erro" role="alert" hidden></p>
+
+<div class="tabela-rolagem">
+  <table class="listagem analise classificacao">
+    <thead><tr>
+      <th><input type="checkbox" id="todas" aria-label="Marcar todas as abertas desta lista"></th>
+      <th>Família</th><th>Nome no Consinco</th><th>NCM</th><th>Categoria indicada</th><th>Confiança</th><th>Situação</th><th></th>
+    </tr></thead>
+    <tbody id="linhas"><tr><td colspan="8">Carregando…</td></tr></tbody>
+  </table>
+</div>
+<div class="paginacao">
+  <button type="button" class="secundario" id="anterior">‹ Anterior</button>
+  <span id="pagina"></span>
+  <button type="button" class="secundario" id="seguinte">Próxima ›</button>
+</div>
+<datalist id="categorias"></datalist>
+
+<dialog class="modal" id="confirmar-envio">
+  <h2>Classificar com o Claude</h2>
+  <form method="post" action="/arvore/familias/classificar">
+    <label>Quantas famílias agora
+      <input type="number" name="limite" id="limite" min="1" max="{{ familias.faltam }}" value="{{ [50, familias.faltam]|min }}">
+      <span class="dica">{{ familias.faltam }} sem indicação. Comece com poucas para ver a qualidade; depois, mande o resto.</span>
+    </label>
+    <p id="estimativa" aria-live="polite"></p>
+    <p class="dica">Vão para o Claude (Anthropic) os nomes das categorias e das famílias, os NCMs, o grupo no Varejo Fácil e as
+      decisões anteriores. Não vão preços, custos nem dados de fornecedores.</p>
+    <div class="acoes">
+      <button type="submit" id="enviar" disabled>Classificar</button>
+      <button type="button" class="secundario" id="cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(function () {
+  var SITUACOES = {{ situacoes | tojson }}, ANDANDO = {{ (andando or false) | tojson }}, POR_PAGINA = 100;
+  var $ = function (id) { return document.getElementById(id); };
+  var linhas = [], visiveis = [], marcadas = new Set(), situacao = "aberta", pagina = 0;
+
+  function normal(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function el(tipo, classe, texto) {
+    var e = document.createElement(tipo);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+  function botao(texto, classe, aoClicar) {
+    var b = el("button", classe, texto);
+    b.type = "button";
+    b.addEventListener("click", aoClicar);
+    return b;
+  }
+  function erro(texto) { $("erro").textContent = texto || ""; $("erro").hidden = !texto; }
+
+  function receber(dados) {
+    linhas = dados.linhas;
+    linhas.forEach(function (l) { l.tudo = normal([l.familia, l.nome, l.ncm, l.categoria, l.caminho, l.motivo, l.motivo_decisao].join("\n")); });
+    var abertas = new Set(linhas.filter(function (l) { return l.situacao === "aberta"; }).map(function (l) { return l.id; }));
+    marcadas.forEach(function (id) { if (!abertas.has(id)) marcadas.delete(id); });
+    var lista = $("categorias");
+    if (!lista.childNodes.length) dados.categorias.forEach(function (c) {
+      var o = el("option"); o.value = c.id + " · " + c.caminho; lista.appendChild(o);
+    });
+    aplicar(true);
+  }
+
+  function enviar(rota, corpo) {
+    erro("");
+    return fetch(rota, { method: "POST", body: new URLSearchParams(corpo), headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.erro || "Não foi possível salvar."); return j; }); })
+      .then(receber)
+      .catch(function (e) {
+        erro(e instanceof SyntaxError || e instanceof TypeError ? "Não foi possível salvar. Recarregue a página; se repetir, entre de novo no C5Facil." : e.message);
+      });
+  }
+  function decidir(ids, acao, motivo) { return enviar("/arvore/familias/decidir", { ids: ids.join(","), acao: acao, motivo: motivo || "" }); }
+
+  function situacoes() {
+    var n = {}, nav = $("situacoes");
+    linhas.forEach(function (l) { n[l.situacao] = (n[l.situacao] || 0) + 1; });
+    nav.replaceChildren();
+    SITUACOES.concat([["", "Todas"]]).forEach(function (par) {
+      var a = el("a", par[0] === situacao ? "ativo" : "", par[1] + " (" + (par[0] ? n[par[0]] || 0 : linhas.length) + ")");
+      a.href = "#";
+      a.addEventListener("click", function (e) { e.preventDefault(); situacao = par[0]; aplicar(); });
+      nav.appendChild(a);
+    });
+  }
+
+  function aplicar(manterPagina) {
+    var palavras = normal($("busca").value).split(/\s+/).filter(Boolean), conf = $("confianca").value;
+    visiveis = linhas.filter(function (l) {
+      return (!situacao || l.situacao === situacao) && (!conf || l.confianca === conf)
+        && palavras.every(function (p) { return l.tudo.indexOf(p) >= 0; });
+    });
+    if (manterPagina !== true) pagina = 0;
+    situacoes();
+    mostrar();
+  }
+
+  function abertasVisiveis() { return visiveis.filter(function (l) { return l.situacao === "aberta"; }); }
+  function marcacao() {
+    var abertas = abertasVisiveis(), n = abertas.filter(function (l) { return marcadas.has(l.id); }).length;
+    $("todas").checked = n > 0 && n === abertas.length;
+    $("todas").indeterminate = n > 0 && n < abertas.length;
+    $("todas").disabled = !abertas.length;
+    $("aceitar-marcadas").disabled = !n;
+    $("aceitar-marcadas").textContent = n ? "Aceitar as marcadas (" + n + ")" : "Aceitar as marcadas";
+    $("contagem").textContent = visiveis.length.toLocaleString("pt-BR") + " família(s)";
+  }
+
+  function pedirMotivo(td, l) {
+    var campo = el("input");
+    campo.type = "text"; campo.placeholder = "Por que não serve?"; campo.setAttribute("aria-label", "Motivo da rejeição");
+    td.replaceChildren(campo, botao("Confirmar", "secundario perigo", function () { decidir([l.id], "rejeitar", campo.value); }),
+                       botao("Cancelar", "link", mostrar));
+    campo.focus();
+  }
+  function pedirCategoria(td, l) {
+    var campo = el("input");
+    campo.type = "text"; campo.placeholder = "Digite parte do nome da categoria…";
+    campo.setAttribute("list", "categorias"); campo.setAttribute("aria-label", "Outra categoria para " + l.nome);
+    td.replaceChildren(campo, botao("Usar esta", "secundario", function () {
+      var id = parseInt(campo.value, 10);
+      if (!id) { erro("Escolha uma categoria da lista."); return; }
+      enviar("/arvore/familias/" + l.id + "/trocar", { categoria: id });
+    }), botao("Cancelar", "link", mostrar));
+    campo.focus();
+  }
+
+  function linha(l) {
+    var tr = el("tr"), td = el("td");
+    if (l.situacao === "aberta") {
+      var m = el("input");
+      m.type = "checkbox"; m.checked = marcadas.has(l.id); m.setAttribute("aria-label", "Marcar " + l.nome);
+      m.addEventListener("change", function () { if (m.checked) marcadas.add(l.id); else marcadas.delete(l.id); marcacao(); });
+      td.appendChild(m);
+    }
+    tr.appendChild(td);
+    tr.appendChild(el("td", "", l.familia));
+    tr.appendChild(el("td", "quebra-linha", l.nome));
+    tr.appendChild(el("td", "", l.ncm));
+    var cat = el("td", "quebra-linha");
+    if (l.categoria) {
+      var partes = l.caminho.split(" › "), ultimo = partes.pop();
+      cat.appendChild(el("strong", "", ultimo));
+      cat.appendChild(el("small", "sob", partes.join(" › ") + " · " + l.categoria));
+    } else cat.appendChild(el("em", "", "Nenhuma da árvore serve"));
+    if (l.motivo) cat.appendChild(el("small", "sob motivo-ia", l.motivo));
+    tr.appendChild(cat);
+    var conf = el("td");
+    if (l.confianca_nome) conf.appendChild(el("span", "selo" + ({ alta: " gravado", media: " pendente", baixa: " falha" }[l.confianca] || ""), l.confianca_nome));
+    tr.appendChild(conf);
+    var sit = el("td", "quebra-linha", l.situacao_nome);
+    if (l.decidido || l.motivo_decisao) sit.appendChild(el("small", "sob", [l.decidido, l.motivo_decisao].filter(Boolean).join(" · ")));
+    tr.appendChild(sit);
+    var ac = el("td", "acoes-achado");
+    if (l.situacao === "aberta") ac.appendChild(botao("Aceitar", "secundario", function () { decidir([l.id], "aceitar"); }));
+    if (["aberta", "aceita", "sem_opcao"].indexOf(l.situacao) >= 0)
+      ac.appendChild(botao(l.categoria ? "Trocar" : "Escolher", "secundario", function () { pedirCategoria(ac, l); }));
+    if (l.situacao === "aberta") ac.appendChild(botao("Rejeitar", "secundario perigo", function () { pedirMotivo(ac, l); }));
+    if (l.situacao === "aceita" || l.situacao === "rejeitada")
+      ac.appendChild(botao("Reabrir", "link", function () { decidir([l.id], "reabrir"); }));
+    tr.appendChild(ac);
+    return tr;
+  }
+
+  function mostrar() {
+    var paginas = Math.max(1, Math.ceil(visiveis.length / POR_PAGINA)), corpo = $("linhas");
+    pagina = Math.max(0, Math.min(pagina, paginas - 1));
+    var parte = visiveis.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA).map(linha);
+    if (!parte.length) {
+      var tr = el("tr"), td = el("td", "", linhas.length ? "Nenhuma família com esses filtros." : "Nenhuma indicação ainda. Clique em “Classificar com o Claude”.");
+      td.colSpan = 8; tr.appendChild(td); parte = [tr];
+    }
+    corpo.replaceChildren.apply(corpo, parte);
+    $("pagina").textContent = "Página " + (pagina + 1) + " de " + paginas;
+    $("anterior").disabled = pagina === 0;
+    $("seguinte").disabled = pagina >= paginas - 1;
+    marcacao();
+  }
+
+  var espera;
+  $("busca").addEventListener("input", function () { clearTimeout(espera); espera = setTimeout(aplicar, 150); });
+  $("confianca").addEventListener("change", function () { aplicar(); });
+  $("anterior").addEventListener("click", function () { pagina--; mostrar(); });
+  $("seguinte").addEventListener("click", function () { pagina++; mostrar(); });
+  $("todas").addEventListener("change", function () {
+    var marcar = $("todas").checked;
+    abertasVisiveis().forEach(function (l) { if (marcar) marcadas.add(l.id); else marcadas.delete(l.id); });
+    mostrar();
+  });
+  $("aceitar-marcadas").addEventListener("click", function () {
+    // Só as que estão na lista filtrada: o que não aparece não é aceito sem ser visto.
+    var ids = abertasVisiveis().filter(function (l) { return marcadas.has(l.id); }).map(function (l) { return l.id; });
+    if (ids.length > 1 && !confirm("Aceitar a categoria indicada para " + ids.length + " famílias?")) return;
+    decidir(ids, "aceitar");
+  });
+
+  // --- envio: mostra o custo antes ---
+  var pedido = 0;
+  function dolar(v) { return "US$ " + v.toFixed(2).replace(".", ","); }
+  function estimar() {
+    var este = ++pedido, texto = $("estimativa");
+    $("enviar").disabled = true;
+    texto.textContent = "Calculando o custo…";
+    fetch("/arvore/familias/estimar", { method: "POST", body: new URLSearchParams({ limite: $("limite").value }), headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (e) {
+        if (este !== pedido) return;  // já pediram outra quantidade
+        if (e.erro) { texto.textContent = e.erro; return; }
+        texto.textContent = e.familias + " família(s) e " + e.categorias.toLocaleString("pt-BR") + " categorias, em " + e.lotes
+          + " envio(s), modelo " + e.modelo + ". " + (e.maximo === null ? "Custo desconhecido para este modelo."
+            : (e.previsto !== null ? "Custo previsto pela média das anteriores: " + dolar(e.previsto) + ". " : "")
+              + "Entre " + dolar(e.minimo) + " e no máximo " + dolar(e.maximo) + ".");
+        $("enviar").disabled = false;
+      })
+      .catch(function () { if (este === pedido) texto.textContent = "Não foi possível calcular. Recarregue a página; se repetir, entre de novo no C5Facil."; });
+  }
+  $("abrir").addEventListener("click", function () { $("confirmar-envio").showModal(); estimar(); });
+  $("cancelar").addEventListener("click", function () { $("confirmar-envio").close(); });
+  var esperaLimite;
+  $("limite").addEventListener("input", function () { pedido++; $("enviar").disabled = true; clearTimeout(esperaLimite); esperaLimite = setTimeout(estimar, 500); });
+
+  fetch("/arvore/familias/dados", { headers: { Accept: "application/json" } })
+    .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+    .then(receber)
+    .catch(function () { $("linhas").replaceChildren(); erro("Não foi possível carregar as indicações. Recarregue a página; se repetir, entre de novo no C5Facil."); });
+
+  if (ANDANDO) (function acompanhar() {
+    setTimeout(function () {
+      fetch("/arvore/situacao", { headers: { Accept: "application/json" } })
+        .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+        .then(function (r) {
+          if (r.situacao !== "andamento") { location.reload(); return; }
+          $("andamento").textContent = r.etapa + "…";
+          acompanhar();
+        })
+        .catch(acompanhar);
+    }, 2000);
+  })();
+})();
+</script>
+{% endblock %}

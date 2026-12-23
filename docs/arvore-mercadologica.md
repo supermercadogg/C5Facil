@@ -60,6 +60,27 @@ reclassificar, categoria de cima que hoje aceita família) são calculados pelo 
 A chave da sugestão junta a ação e os alvos: a mesma sugestão numa análise nova mantém a decisão, e a rejeitada não
 volta. A aberta que a análise seguinte não repete fica "De análise anterior".
 
+## Classificar as famílias
+
+Aba "Classificar famílias" (`/arvore/familias`, `app/arvore/classificacao.py`). Nasceu do que a primeira leitura mostrou: 1.414
+categorias que aceitam família e 986 famílias sem nenhuma. O Claude indica, para cada uma, uma categoria **que já existe**.
+
+- **Quais vão:** as famílias sem categoria, ou em "A CLASSIFICAR", que ainda não têm indicação. O operador escolhe quantas
+  mandar (a tela propõe 50, para ver a qualidade antes) e vê o custo. Depois da primeira vez, a tela mostra também o custo
+  previsto, pela média das anteriores.
+- **O que vai:** nome, NCM, o nome do grupo no Varejo Fácil e as categorias já rejeitadas para ela, com o motivo. Como
+  exemplo, as famílias já classificadas e as decisões da equipe.
+- **Lotes** de 150 famílias. A lista de categorias é igual em todos e fica no cache do Claude: o primeiro lote vai sozinho e
+  os outros, três de cada vez. Cada lote é guardado quando chega; numa falha, param os que faltam, e a próxima vez continua
+  dali.
+- **Resposta:** a categoria, a confiança (alta, média, baixa) e a dúvida, ou "nenhuma serve", com a categoria que faria falta.
+  O C5Facil descarta categoria que não está na lista, família que não foi mandada e categoria já rejeitada para a família.
+- **Decisões:** aceitar (uma ou as marcadas), trocar por outra categoria (a indicada fica rejeitada) ou rejeitar, com o motivo.
+  A rejeitada volta a ser perguntada na próxima vez, sem repetir a categoria.
+- **Não pergunta de novo** a família com indicação aberta ou aceita, enquanto o nome, o NCM e o grupo forem os mesmos. A que
+  ficou em "nenhuma serve" volta quando as categorias da árvore mudam.
+- **Nada é gravado no Consinco.** A equipe classifica na tela de lá, e a leitura seguinte da árvore fecha a indicação.
+
 ## Claude
 
 - `app/ia/claude.py`: SDK oficial, atrás de uma interface pequena (instruções + dados + formato → resposta validada).
@@ -68,14 +89,15 @@ volta. A aberta que a análise seguinte não repete fica "De análise anterior".
   conta aceite 30 dias de retenção dos dados na Anthropic.
 - Se o modelo recusar o pedido por segurança, a API tenta outro modelo na mesma chamada (`fallbacks`).
 - Nada mudou desde a última análise (hash do pedido): só manda de novo se o operador confirmar.
-- Cada chamada fica em `arvore_rodada`: o que foi enviado, a resposta, o modelo, os tokens e o custo estimado.
+- Cada análise fica em `arvore_rodada`: o que foi enviado, as respostas, o modelo, os tokens e o custo estimado, inclusive o
+  da resposta que chegou e não serviu.
 
 ## Tabelas
 
 `catalogo_categoria` e `catalogo_familia_categoria` (cópia do Consinco, só para esta tela), `arvore_rodada` (leituras e
-análises) e `arvore_sugestao`.
+análises), `arvore_sugestao` e `arvore_classificacao` (uma linha por família e categoria já indicada).
 
 ## Ainda não
 
-- Sugerir a categoria de cada família, uma por uma. A análise diz só quais famílias iriam para cada categoria nova.
+- Usar as famílias em "nenhuma serve" na análise da árvore, para sugerir as categorias que faltam.
 - Gravar no Consinco o que foi aceito, com aprovação item a item: depende de testar as rotas de escrita no Postman.

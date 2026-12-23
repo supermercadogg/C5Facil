@@ -594,6 +594,11 @@ CAMPOS["arvore:inicio"] = {
                  (C_FAMILIA_CATEGORIA, "idFamilia, idCategoria, status")],
     "obs": "Só leitura. A categoria da família é a ativa mais funda do caminho dela. Os nomes e o NCM das famílias vêm da "
            "cópia da Listagem (última sincronização)."}
+CAMPOS["arvore:familias"] = {
+    "vf": [("GET /v1/produto/secoes, .../grupos e .../subgrupos", "id, descricao")],
+    "consinco": [(C_CATEGORIAS, "idCategoria, descricao, aceitaFamilia, status"), (C_FAMILIA_CATEGORIA, "idFamilia, idCategoria")],
+    "obs": "A categoria é indicada pelo Claude, a partir do nome e do NCM da família e do grupo dela no Varejo Fácil. Nada é "
+           "gravado no Consinco."}
 
 
 # Lista de importação (app/lista/servico.py, docs/lista-importacao.md). As colunas do Varejo Fácil usam as chaves da
