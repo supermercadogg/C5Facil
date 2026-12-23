@@ -12,14 +12,17 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import db
 from app import models as m
+from app.arvore.servico import marcar_interrompidas as marcar_arvore_interrompida
 from app.config import configuracao
 from app.conectores.consinco import Consinco, Credencial
 from app.conectores.erros import ErroConector, SessaoExpirada
 from app.conectores.varejofacil import VarejoFacil
+from app.ia.claude import Claude
 from app.listagem.servico import marcar_interrompidas
 from app.nfe import repositorio as nfe
 from app.parametros import semear
 from app.web import analise as rotas_analise
+from app.web import arvore as rotas_arvore
 from app.web import config as rotas_config
 from app.web import importacao as rotas_importacao
 from app.web import lista as rotas_lista
@@ -31,7 +34,7 @@ logging.basicConfig(level=logging.INFO)
 
 
 def criar_app(*, vf: VarejoFacil | None = None, consinco: Consinco | None = None, database_url: str | None = None,
-              pasta_nfe: str | None = None) -> FastAPI:
+              pasta_nfe: str | None = None, claude: Claude | None = None) -> FastAPI:
     cfg = configuracao()
 
     @asynccontextmanager
@@ -42,6 +45,7 @@ def criar_app(*, vf: VarejoFacil | None = None, consinco: Consinco | None = None
             await semear(s)
             await marcar_interrompidas(s)
             await nfe.marcar_interrompidas(s)
+            await marcar_arvore_interrompida(s)
         app.state.vf = vf or VarejoFacil(
             cfg.vf_url, api_key=cfg.vf_api_key, usuario=cfg.vf_usuario, senha=cfg.vf_senha,
             timeout=cfg.timeout_segundos, tentativas=cfg.tentativas_leitura,
@@ -53,6 +57,7 @@ def criar_app(*, vf: VarejoFacil | None = None, consinco: Consinco | None = None
             empresa=cfg.consinco_empresa,
             timeout=cfg.timeout_segundos, tentativas=cfg.tentativas_leitura,
         )
+        app.state.claude = claude or Claude(cfg.anthropic_api_key)
         app.state.timeout = cfg.timeout_segundos
         app.state.pasta_nfe = pasta_nfe or cfg.nfe_xml_pasta
         app.state.sessoes: dict[str, Credencial] = {}
@@ -63,6 +68,7 @@ def criar_app(*, vf: VarejoFacil | None = None, consinco: Consinco | None = None
         yield
         await app.state.vf.fechar()
         await app.state.consinco.fechar()
+        await app.state.claude.fechar()
         await db.encerrar()
 
     app = FastAPI(title="C5Facil", lifespan=ciclo)
@@ -120,6 +126,7 @@ def criar_app(*, vf: VarejoFacil | None = None, consinco: Consinco | None = None
     app.include_router(rotas_precos.rotas)
     app.include_router(rotas_listagem.rotas)
     app.include_router(rotas_analise.rotas)
+    app.include_router(rotas_arvore.rotas)
     app.include_router(rotas_config.rotas)
     return app
 

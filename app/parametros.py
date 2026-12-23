@@ -103,6 +103,23 @@ PADROES: dict[str, tuple[str, str]] = {
         "Horas em que um preço já enviado ao Consinco é tratado como preço base esperando a geração e a validação. "
         "Nesse tempo, o C5Facil não manda o mesmo preço de novo.",
     ),
+    "ia_ligada": (
+        "S",
+        "Se o C5Facil pode usar o Claude (S/N). Precisa também da chave ANTHROPIC_API_KEY no .env do servidor. Sem IA, "
+        "só as sugestões da árvore mercadológica param.",
+    ),
+    "ia_modelo": (
+        "claude-opus-5-5",
+        "Modelo do Claude. Outros: claude-opus-5-6 (mesmo preço), claude-sonnet-5-6 (metade do preço), "
+        "claude-haiku-5-5 (o mais barato).",
+    ),
+    "arvore_tipo": (
+        "M", "Árvore de categorias que o C5Facil lê e analisa. M = mercadológica (mix); C = consumidor; L = lista de preço.",
+    ),
+    "arvore_orientacao": (
+        "A árvore deve ter até 3 níveis, parecidos com seção, grupo e subgrupo do Varejo Fácil.",
+        "Orientação da equipe para as sugestões da árvore mercadológica. Vai ao Claude como está escrita.",
+    ),
     "precos_motivo": ("SINCRONIZACAO C5FACIL", "Motivo da alteração de preço que fica registrado no Consinco."),
 }
 

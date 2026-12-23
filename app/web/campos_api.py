@@ -37,6 +37,8 @@ C_FAMILIA_LISTA = "GET CadastrosEstruturaisAPI/api/v1/Familia?Page={n}&PageSize=
 C_NCM_BUSCA = "GET CadastrosEstruturaisAPI/api/v1/Ncm?CodNcm={ncm}"
 C_NATUREZAS = "GET CadastrosEstruturaisAPI/api/v1/Tributacao/tabela-pis-cofins?Expand=tabelaAuxiliarPCItens&PageSize=100"
 C_PESSOA_BUSCA = "GET CadastrosEstruturaisAPI/api/v1/Pessoa?CPFCNPJ={doc}"
+C_CATEGORIAS = "GET CadastrosEstruturaisAPI/api/v1/Categoria?NroDivisao={div}&Tipo={tipo}&Page={n}&PageSize=500"
+C_FAMILIA_CATEGORIA = "GET CadastrosEstruturaisAPI/api/v1/Familia/familia-categoria?IdDivisao={div}&Page={n}&PageSize=500"
 C_PRECO_LER = "GET SMProdutosAPI/api/v4/produtos/precos-produtos"
 C_PRECO = "POST PrecificacaoAPI/api/v1/Preco/inclusao-preco-simples"
 
@@ -444,6 +446,10 @@ CAMPOS: dict[str, dict] = {
                                 "obs": "Só compara; não é enviado."},
     "param:precos_gravacao": {"vf": [], "consinco": [(C_PRECO, "(rota usada)")]},
     "param:precos_aguardar_horas": {"vf": [], "consinco": [(C_PRECO, "(envios anteriores, pela auditoria)")]},
+    "param:ia_ligada": {"vf": [], "consinco": [], "obs": "Liga o Claude (API da Anthropic) na Árvore mercadológica."},
+    "param:ia_modelo": {"vf": [], "consinco": [], "obs": "Vai no campo model do POST /v1/messages da API da Anthropic."},
+    "param:arvore_tipo": {"vf": [], "consinco": [(C_CATEGORIAS, "tipo")]},
+    "param:arvore_orientacao": {"vf": [], "consinco": [], "obs": "Vai ao Claude junto com a árvore e as famílias."},
     "param:precos_motivo": {"vf": [], "consinco": _c("motivoAltManual", rota=C_PRECO)},
     # ---- Configurações: equivalências ----
     "equiv:unidade": {
@@ -579,6 +585,15 @@ CAMPOS["analise:inicio"] = {
     "obs": "Lê a cópia do Consinco da Listagem (última sincronização) e as notas de entrada (pasta de XMLs). Não "
            "grava nada no Consinco. As regras da casa (o tipo escrito como a maioria, os tipos que têm gramatura) "
            "são aprendidas do próprio catálogo."}
+
+
+# Árvore mercadológica (app/arvore/, docs/arvore-mercadologica.md)
+CAMPOS["arvore:inicio"] = {
+    "vf": [("GET /v1/produto/secoes, .../grupos e .../subgrupos", "id, descricao")],
+    "consinco": [(C_CATEGORIAS, "idCategoria, idCategoriaPai, nivelHierarquia, descricao, aceitaFamilia, status"),
+                 (C_FAMILIA_CATEGORIA, "idFamilia, idCategoria, status")],
+    "obs": "Só leitura. A categoria da família é a ativa mais funda do caminho dela. Os nomes e o NCM das famílias vêm da "
+           "cópia da Listagem (última sincronização)."}
 
 
 # Lista de importação (app/lista/servico.py, docs/lista-importacao.md). As colunas do Varejo Fácil usam as chaves da

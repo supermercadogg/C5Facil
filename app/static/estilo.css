@@ -200,3 +200,30 @@ table.analise td.acoes-achado { white-space: nowrap; }
 table.analise td.acoes-achado button { padding: 3px 10px; font-size: .8rem; margin-right: 4px; }
 table.analise td.acoes-achado input { display: inline-block; width: 180px; padding: 3px 6px; margin: 0 4px 0 0; font-size: .8rem; }
 table.analise .mensagem-linha { display: block; font-size: .76rem; white-space: normal; color: var(--erro); }
+
+/* Árvore mercadológica */
+.arvore-botoes { margin: 0 0 16px; }
+.arvore-colunas { grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); }
+@media (max-width: 900px) { .arvore-colunas { grid-template-columns: 1fr; } }
+.arvore-opcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; }
+.arvore-opcoes label { margin: 0; }
+.arvore { max-height: 70vh; overflow: auto; }
+.arvore ul { list-style: none; margin: 0; padding-left: 20px; }
+.arvore > ul { padding-left: 0; }
+.arvore .no { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.arvore .no:hover { background: var(--fundo); }
+.arvore .no.destaque { background: var(--alerta-fundo); }
+.arvore .no.inativa .nome { color: var(--suave); text-decoration: line-through; }
+.arvore .abre { flex: none; width: 20px; padding: 0; background: none; color: var(--suave); text-align: center; }
+.arvore small { color: var(--suave); }
+.arvore .familia-no { padding: 1px 4px 1px 30px; font-size: .9rem; }
+.arvore .sugerida { padding: 2px 4px 2px 30px; color: var(--ok); }
+.arvore .sugerida ul { padding-left: 0; }
+.sugestao { padding: 14px 18px; margin-bottom: 12px; }
+.sugestao p { margin: 8px 0; }
+.sugestao-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sugestao .acoes { align-items: center; flex-wrap: wrap; }
+.sugestao .acoes input { width: auto; flex: 1 1 200px; margin: 0; }
+.alerta-sugestao { padding: 6px 10px; border-radius: 6px; background: var(--alerta-fundo); color: var(--alerta); }
+.sugestao .mensagem-linha { flex-basis: 100%; color: var(--erro); font-size: .85rem; }
+.resumo-ia { margin: 0; white-space: pre-line; }

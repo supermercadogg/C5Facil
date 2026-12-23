@@ -26,6 +26,9 @@ class Configuracao(BaseSettings):
     # Pasta dos XMLs das NF-e de entrada, como o container a vê (docker-compose.yml monta NFE_XML_DIR aqui).
     nfe_xml_pasta: str = "/dados/nfe-xml"
 
+    # Claude (sugestões da árvore mercadológica). Vazia = sem IA; o resto do C5Facil funciona igual.
+    anthropic_api_key: str = ""
+
     timeout_segundos: float = 30.0
     tentativas_leitura: int = 3
 

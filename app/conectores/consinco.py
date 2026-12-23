@@ -325,6 +325,22 @@ class SessaoConsinco:
         return await self._todas_paginas(f"{self._c.cadastros_url}/api/v1/Tributacao", {},
                                          chave=lambda t: t.get("idTributacao"), ao_ler=ao_ler)
 
+    async def categorias(self, nro_divisao: int, tipo: str, ao_ler=None) -> list[dict]:
+        """Categorias da árvore (M = mercadológica, C = consumidor, L = lista de preço), uma por linha com o pai."""
+        todas = await self._todas_paginas(
+            f"{self._c.cadastros_url}/api/v1/Categoria", {"NroDivisao": nro_divisao, "Tipo": tipo},
+            chave=lambda c: (c.get("idCategoria"), c.get("nroDivisao"), c.get("tipo")), ao_ler=ao_ler)
+        # Confere do lado de cá: se um filtro for ignorado, viriam as categorias das outras árvores.
+        return [c for c in todas if c.get("idCategoria") is not None and c.get("tipo") == tipo
+                and c.get("nroDivisao") == nro_divisao]
+
+    async def familias_das_categorias(self, nro_divisao: int, ao_ler=None) -> list[dict]:
+        """Vínculos entre família e categoria: uma linha por nível do caminho da família, inclusive os inativos."""
+        todos = await self._todas_paginas(
+            f"{self._c.cadastros_url}/api/v1/Familia/familia-categoria", {"IdDivisao": nro_divisao},
+            chave=lambda v: (v.get("idFamilia"), v.get("idCategoria"), v.get("nroDivisao")), ao_ler=ao_ler)
+        return [v for v in todos if v.get("nroDivisao") == nro_divisao]
+
     async def todos_precos(self, nro_empresa: int, nro_segmento: int, ao_ler=None) -> list[dict]:
         return await self._todas_paginas(
             f"{self._c.produtos_url}/api/v4/produtos/precos-produtos",

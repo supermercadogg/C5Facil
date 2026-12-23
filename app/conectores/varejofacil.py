@@ -1,6 +1,7 @@
 """Conector do Varejo Fácil. SOMENTE LEITURA: qualquer requisição que não seja GET é barrada antes de sair,
 com exceção do login (POST /auth). Não adicione métodos de escrita aqui."""
 
+import asyncio
 import re
 from collections.abc import AsyncIterator
 
@@ -11,6 +12,10 @@ from app.conectores.http import Limitador, itens, ler
 
 SISTEMA = "Varejo Fácil"
 TAMANHO_PAGINA = 500
+
+
+async def _nada() -> list[dict]:
+    return []
 
 
 class VarejoFacil:
@@ -157,6 +162,24 @@ class VarejoFacil:
             return []
         return [n async for n in self.paginar("/v1/compra/notas-fiscais",
                                               q=f"itens.produtoId=={produto_id};tipoDeOperacao==ENTRADA")]
+
+    async def arvore_mercadologica(self) -> list[dict]:
+        """Seções, grupos e subgrupos: [{"codigo": "19.1.1", "nome": "CHOCOLATE"}]. O código junta os ids, como o
+        produto guarda (secaoId, grupoId, subgrupoId); o do grupo só é único na seção, e o do subgrupo, no grupo."""
+        async def filhos(rota: str) -> list[dict]:
+            return [i async for i in self.paginar(rota) if i.get("id") is not None]
+
+        async def ramo(rota: str, prefixo: str, abaixo: tuple[str, ...]) -> list[dict]:
+            itens_ = await filhos(rota)
+            partes = await asyncio.gather(*(
+                ramo(f"{rota}/{i['id']}/{abaixo[0]}", f"{prefixo}{i['id']}.", abaixo[1:]) if abaixo else _nada()
+                for i in itens_))
+            nivel = []
+            for item, dentro in zip(itens_, partes):
+                nivel += [{"codigo": f"{prefixo}{item['id']}", "nome": str(item.get("descricao") or "").strip()}, *dentro]
+            return nivel
+
+        return await ramo("/v1/produto/secoes", "", ("grupos", "subgrupos"))
 
     def precos_da_loja(self, loja_id: int) -> AsyncIterator[dict]:
         return self.paginar("/v1/produto/precos", q=f"lojaId=={loja_id}")

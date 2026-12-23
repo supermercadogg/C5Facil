@@ -1,0 +1,362 @@
+{% extends "base.html" %}
+{% from "_info.html" import info %}
+{% block titulo %}Árvore mercadológica · C5Facil{% endblock %}
+{% block largura %}largo{% endblock %}
+{% set andando = rodada and rodada.situacao == "andamento" %}
+{% block conteudo %}
+<div class="cabecalho-listagem">
+  <div>
+    <h1>Árvore mercadológica{{ info('arvore:inicio') }}</h1>
+    <p class="dica">As categorias do Consinco e as famílias de cada uma, com sugestões do Claude para criar categorias ou
+      ajustar as que existem. Nada é gravado no Consinco: aceite o que for fazer na tela de lá, e a próxima leitura da
+      árvore fecha a sugestão sozinha. A rejeitada não volta.</p>
+    <p class="dica">
+      {% if leitura %}Árvore lida em {{ leitura.concluido_em|data_hora }}, por {{ leitura.iniciado_por }}. {{ leitura.mensagem }}
+      {% else %}A árvore ainda não foi lida.{% endif %}
+      {% if analise %}<br>Última análise em {{ analise.concluido_em|data_hora }}, por {{ analise.iniciado_por }}. {{ analise.mensagem }}
+        {% if analise.custo is not none %}Custou cerca de US$ {{ ("%.2f"|format(analise.custo))|replace(".", ",") }}; todas até hoje, US$ {{ ("%.2f"|format(custo_total))|replace(".", ",") }}.{% endif %}{% endif %}
+    </p>
+  </div>
+  <div class="acoes arvore-botoes">
+    <form method="post" action="/arvore/ler"><button type="submit" class="secundario" {{ "disabled" if andando }}>Ler a árvore do Consinco</button></form>
+    <button type="button" id="abrir-analise" {{ "disabled" if andando or not leitura or not ia_ligada or not ia_chave }}>Analisar com o Claude</button>
+  </div>
+</div>
+
+{% if andando %}
+<div class="aviso" id="andamento" aria-live="polite">{{ rodada.etapa }}…</div>
+{% elif rodada and rodada.situacao == "erro" %}
+<div class="aviso erro">{{ rodada.mensagem }}</div>
+{% endif %}
+{% if not ia_ligada %}
+<div class="aviso">O Claude está desligado (parâmetro <code>ia_ligada</code> nas Configurações). A árvore e as sugestões já feitas continuam aqui.</div>
+{% elif not ia_chave %}
+<div class="aviso">Para ter as sugestões, falta a chave do Claude (<code>ANTHROPIC_API_KEY</code>) no .env do servidor. A árvore funciona sem ela.</div>
+{% endif %}
+
+<div class="duas-colunas arvore-colunas">
+  <section class="cartao" aria-label="Árvore de categorias">
+    <h2>Categorias <span id="contagem-arvore" class="dica"></span></h2>
+    <label class="busca-rapida">Buscar categoria ou família
+      <input type="search" id="busca-arvore" placeholder="Digite parte do nome ou o número…" autocomplete="off">
+    </label>
+    <div class="arvore-opcoes">
+      <label class="opcao"><input type="checkbox" id="ver-inativas"> Mostrar inativas</label>
+      <label class="opcao"><input type="checkbox" id="so-usadas"> Só as que têm famílias</label>
+      <button type="button" class="link" id="abrir-tudo">Abrir tudo</button>
+      <button type="button" class="link" id="fechar-tudo">Fechar tudo</button>
+    </div>
+    <div id="arvore" class="arvore">Carregando…</div>
+  </section>
+
+  <section aria-label="Sugestões do Claude">
+    {% if analise and analise.resumo %}<div class="cartao"><h2>Resumo do Claude</h2><p class="resumo-ia">{{ analise.resumo }}</p></div>{% endif %}
+    <div class="barra-listagem">
+      <label class="filtro-select">O que fazer
+        <select id="filtro-acao">
+          <option value="">Tudo</option>
+          <option value="criar">Criar</option><option value="renomear">Renomear</option><option value="mover">Mover</option>
+          <option value="juntar">Juntar</option><option value="inativar">Inativar</option>
+        </select>
+      </label>
+    </div>
+    <nav class="filtros" id="filtro-situacao" aria-label="Filtrar pela situação"></nav>
+    <div id="sugestoes"></div>
+  </section>
+</div>
+
+<dialog class="modal" id="confirmar-analise">
+  <h2>Analisar com o Claude</h2>
+  <p id="estimativa" aria-live="polite">Calculando o tamanho do pedido…</p>
+  <p class="dica">Vão para o Claude (Anthropic) os nomes das categorias, das famílias e dos grupos do Varejo Fácil, os NCMs e
+    as decisões anteriores. Não vão preços, custos nem dados de fornecedores.</p>
+  <form method="post" action="/arvore/analisar" class="acoes">
+    <input type="hidden" name="repetir" id="repetir" value="">
+    <button type="submit" id="confirmar" disabled>Analisar</button>
+    <button type="button" class="secundario" id="cancelar-analise">Cancelar</button>
+  </form>
+</dialog>
+
+<script>
+(function () {
+  var SITUACOES = {{ situacoes | tojson }};
+  var ANDANDO = {{ (andando or false) | tojson }};
+  var caixa = document.getElementById("arvore"), lista = document.getElementById("sugestoes");
+  var busca = document.getElementById("busca-arvore"), inativas = document.getElementById("ver-inativas");
+  var usadas = document.getElementById("so-usadas"), filtroAcao = document.getElementById("filtro-acao");
+  var categorias = [], porId = {}, filhos = {}, familias = [], famPorId = {}, daCategoria = {}, sugestoes = [];
+  var abertos = new Set(), totais = {}, situacao = "aberta", destaque = null;
+
+  function normal(texto) {
+    return String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  }
+  function el(tipo, classe, texto) {
+    var e = document.createElement(tipo);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+  function botao(texto, classe, aoClicar) {
+    var b = el("button", classe, texto);
+    b.type = "button";
+    b.addEventListener("click", aoClicar);
+    return b;
+  }
+
+  // --- árvore ---
+  function preparar(dados) {
+    categorias = dados.categorias; familias = dados.familias; sugestoes = dados.sugestoes;
+    categorias.forEach(function (c) { porId[c.id] = c; (filhos[c.pai] = filhos[c.pai] || []).push(c); });
+    familias.forEach(function (f) { famPorId[f.id] = f; (daCategoria[f.categoria] = daCategoria[f.categoria] || []).push(f); });
+    // De baixo para cima: a lista vem com o pai sempre antes dos filhos.
+    categorias.slice().reverse().forEach(function (c) {
+      totais[c.id] = (totais[c.id] || 0) + (daCategoria[c.id] || []).length;
+      if (c.pai !== null) totais[c.pai] = (totais[c.pai] || 0) + totais[c.id];
+    });
+  }
+
+  // Categorias sugeridas (abertas ou aceitas), por lugar: "pai|NOVO1|NOVO2".
+  function lugar(pai, nomes) { return [pai === null ? "" : pai].concat(nomes).join("|"); }
+  function sugeridas() {
+    var mapa = {};
+    sugestoes.forEach(function (x) {
+      if (x.acao !== "criar" || (x.situacao !== "aberta" && x.situacao !== "aceita")) return;
+      var k = lugar(x.pai_id, x.pais_novos);
+      (mapa[k] = mapa[k] || []).push(x);
+    });
+    return mapa;
+  }
+
+  function mostrarArvore() {
+    var palavras = normal(busca.value).split(/\s+/).filter(Boolean), novas = sugeridas(), achadas = null;
+    var comSugestao = {};
+    sugestoes.forEach(function (x) { if (x.situacao === "aberta" && x.categoria_id) comSugestao[x.categoria_id] = true; });
+    function bate(texto) { return palavras.every(function (p) { return texto.indexOf(p) >= 0; }); }
+    if (palavras.length) {
+      achadas = new Set();
+      var subir = function (id) { while (id !== null && porId[id] && !achadas.has(id)) { achadas.add(id); id = porId[id].pai; } };
+      categorias.forEach(function (c) { if (bate(normal(c.id + " " + c.nome))) subir(c.id); });
+      familias.forEach(function (f) { if (f.categoria !== null && bate(normal(f.id + " " + f.nome))) subir(f.categoria); });
+    }
+    function familiasDe(id) {
+      return (daCategoria[id] || []).filter(function (f) { return !palavras.length || bate(normal(f.id + " " + f.nome)); });
+    }
+    function itemFamilia(f) {
+      var li = el("li", "familia-no", f.nome + " ");
+      li.appendChild(el("small", "", "família " + f.id));
+      return li;
+    }
+    function novasEm(pai, nomes) {
+      return (novas[lugar(pai, nomes)] || []).map(function (x) {
+        var li = el("li", "sugerida", "+ " + x.nome + " ");
+        li.appendChild(el("small", "", x.situacao === "aceita" ? "aceita, a criar" : "sugerida"));
+        var dentro = novasEm(pai, nomes.concat(x.nome));
+        if (dentro.length) { var ul = el("ul"); dentro.forEach(function (d) { ul.appendChild(d); }); li.appendChild(ul); }
+        return li;
+      });
+    }
+    function nivel(pai) {
+      var ul = el("ul");
+      (filhos[pai] || []).forEach(function (c) {
+        if (!c.ativa && !inativas.checked) return;
+        if (usadas.checked && !totais[c.id]) return;
+        if (achadas && !achadas.has(c.id)) return;
+        var li = el("li"), linha = el("div", "no" + (c.ativa ? "" : " inativa") + (destaque === c.id ? " destaque" : ""));
+        linha.id = "cat-" + c.id;
+        var temDentro = (filhos[c.id] || []).length || (daCategoria[c.id] || []).length || (novas[lugar(c.id, [])] || []).length;
+        // Na busca, abre só o caminho até o que foi achado.
+        var aberto = achadas ? (filhos[c.id] || []).some(function (f) { return achadas.has(f.id); }) || familiasDe(c.id).length > 0
+                             : abertos.has(c.id);
+        if (temDentro) {
+          var b = botao(aberto ? "▾" : "▸", "abre", function () {
+            if (abertos.has(c.id)) abertos.delete(c.id); else abertos.add(c.id);
+            mostrarArvore();
+          });
+          b.setAttribute("aria-label", (aberto ? "Fechar " : "Abrir ") + c.nome);
+          b.setAttribute("aria-expanded", aberto);
+          b.disabled = !!achadas;
+          linha.appendChild(b);
+        } else linha.appendChild(el("span", "abre", "·"));
+        linha.appendChild(el("span", "nome", c.nome));
+        linha.appendChild(el("small", "", c.id + (totais[c.id] ? " · " + totais[c.id] + " família(s)" : "")
+          + (c.aceita ? " · aceita família" : "") + (c.ativa ? "" : " · inativa") + (c.sistema ? " · do Consinco" : "")));
+        if (comSugestao[c.id]) linha.appendChild(el("span", "selo pendente", "sugestão"));
+        li.appendChild(linha);
+        if (aberto) {
+          var dentro = nivel(c.id);
+          familiasDe(c.id).forEach(function (f) { dentro.appendChild(itemFamilia(f)); });
+          li.appendChild(dentro);
+        }
+        ul.appendChild(li);
+      });
+      if (!palavras.length) novasEm(pai, []).forEach(function (li) { ul.appendChild(li); });
+      return ul;
+    }
+
+    var raiz = nivel(null), sem = familiasDe(null);
+    if (sem.length) {
+      var li = el("li"), abertoSem = palavras.length > 0 || abertos.has("sem"), linha = el("div", "no");
+      linha.appendChild(botao(abertoSem ? "▾" : "▸", "abre", function () {
+        if (abertos.has("sem")) abertos.delete("sem"); else abertos.add("sem");
+        mostrarArvore();
+      }));
+      linha.appendChild(el("span", "nome", "Famílias sem categoria"));
+      linha.appendChild(el("small", "", sem.length + " família(s)"));
+      li.appendChild(linha);
+      if (abertoSem) { var ul = el("ul"); sem.forEach(function (f) { ul.appendChild(itemFamilia(f)); }); li.appendChild(ul); }
+      raiz.appendChild(li);
+    }
+    caixa.replaceChildren(raiz.childNodes.length ? raiz : el("p", "dica", categorias.length
+      ? "Nada encontrado." : "Nenhuma categoria ainda. Clique em “Ler a árvore do Consinco”."));
+    var ativas = categorias.filter(function (c) { return c.ativa; }).length;
+    document.getElementById("contagem-arvore").textContent = categorias.length
+      ? ativas + " ativa(s), " + (categorias.length - ativas) + " inativa(s)" : "";
+  }
+
+  function mostrarNaArvore(id) {
+    busca.value = ""; usadas.checked = false; destaque = id;
+    for (var c = porId[id]; c; c = porId[c.pai]) { if (!c.ativa) inativas.checked = true; abertos.add(c.id); }
+    mostrarArvore();
+    var no = document.getElementById("cat-" + id);
+    if (no) no.scrollIntoView({ block: "center" });
+  }
+
+  // --- sugestões ---
+  function mostrarSituacoes() {
+    var nav = document.getElementById("filtro-situacao"), n = {};
+    sugestoes.forEach(function (x) { n[x.situacao] = (n[x.situacao] || 0) + 1; });
+    nav.replaceChildren();
+    SITUACOES.concat([["", "Todas"]]).forEach(function (par) {
+      var a = el("a", par[0] === situacao ? "ativo" : "", par[1] + " (" + (par[0] ? n[par[0]] || 0 : sugestoes.length) + ")");
+      a.href = "#";
+      a.addEventListener("click", function (e) { e.preventDefault(); situacao = par[0]; mostrarSugestoes(); });
+      nav.appendChild(a);
+    });
+  }
+
+  function decidir(x, acao, motivo, rodape) {
+    fetch("/arvore/sugestoes/" + x.id, { method: "POST", body: new URLSearchParams({ acao: acao, motivo: motivo || "" }),
+                                         headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) { rodape.appendChild(el("span", "mensagem-linha erro", res.j.erro || "Não foi possível salvar.")); return; }
+        Object.assign(x, res.j.sugestao);
+        mostrarSugestoes(); mostrarArvore();
+      })
+      .catch(function () {
+        rodape.appendChild(el("span", "mensagem-linha erro", "Não foi possível salvar. Recarregue a página; se repetir, entre de novo."));
+      });
+  }
+
+  function cartao(x) {
+    var c = el("article", "cartao sugestao"), topo = el("div", "sugestao-topo");
+    topo.appendChild(el("strong", "", x.acao_nome + (x.acao === "criar" ? " " + x.nome : "")));
+    topo.appendChild(el("span", "selo" + (x.prioridade === "alta" ? " pendente" : ""), "Prioridade " + x.prioridade_nome.toLowerCase()));
+    if (x.situacao !== "aberta") topo.appendChild(el("span", "selo" + (x.situacao === "feita" ? " gravado" : ""), x.situacao_nome));
+    c.appendChild(topo);
+    var dl = el("dl");
+    function par(t, v) { if (v) { dl.appendChild(el("dt", "", t)); dl.appendChild(el("dd", "", v)); } }
+    par(x.acao === "juntar" ? "Juntar" : "Hoje", x.antes);
+    par(x.acao === "criar" ? "Onde" : x.acao === "juntar" ? "Com" : "Fica", x.depois);
+    if (x.acao === "criar") par("Aceita família", x.aceita_familia ? "Sim" : "Não, só categorias dentro");
+    c.appendChild(dl);
+    c.appendChild(el("p", "", x.motivo));
+    if (x.alerta) c.appendChild(el("p", "alerta-sugestao", x.alerta));
+    // A categoria nova de cima foi rejeitada: esta fica sem lugar.
+    var acima = (x.pais_novos || []).slice(), semPai = x.situacao === "aberta" && acima.length && sugestoes.some(function (y) {
+      return y.acao === "criar" && y.situacao === "rejeitada" && acima.some(function (n, i) {
+        return y.nome === n && lugar(y.pai_id, y.pais_novos) === lugar(x.pai_id, acima.slice(0, i));
+      });
+    });
+    if (semPai) c.appendChild(el("p", "alerta-sugestao", "A categoria nova de cima foi rejeitada: esta sugestão ficou sem lugar."));
+    if (x.familias.length) {
+      var d = el("details"), ul = el("ul");
+      d.appendChild(el("summary", "", x.familias.length + " família(s) relacionada(s)"));
+      x.familias.forEach(function (id) { ul.appendChild(el("li", "", id + " " + ((famPorId[id] || {}).nome || ""))); });
+      d.appendChild(ul);
+      c.appendChild(d);
+    }
+    if (x.decidido || x.motivo_decisao) c.appendChild(el("p", "dica", [x.decidido, x.motivo_decisao].filter(Boolean).join(" · ")));
+    var rodape = el("div", "acoes");
+    if (x.situacao === "aberta" || x.situacao === "antiga") {
+      rodape.appendChild(botao("Aceitar", "secundario", function () { decidir(x, "aceitar", "", rodape); }));
+      rodape.appendChild(botao("Rejeitar", "secundario perigo", function () {
+        var campo = el("input");
+        campo.type = "text"; campo.placeholder = "Por que não serve?"; campo.setAttribute("aria-label", "Motivo da rejeição");
+        rodape.replaceChildren(campo,
+          botao("Confirmar", "secundario perigo", function () { decidir(x, "rejeitar", campo.value, rodape); }),
+          botao("Cancelar", "link", mostrarSugestoes));
+        campo.focus();
+      }));
+    } else if (x.situacao !== "feita") {
+      rodape.appendChild(botao("Reabrir", "link", function () { decidir(x, "reabrir", "", rodape); }));
+    }
+    var alvo = x.categoria_id || x.pai_id;
+    if (alvo && porId[alvo]) rodape.appendChild(botao("Ver na árvore", "link", function () { mostrarNaArvore(alvo); }));
+    c.appendChild(rodape);
+    return c;
+  }
+
+  function mostrarSugestoes() {
+    mostrarSituacoes();
+    var visiveis = sugestoes.filter(function (x) {
+      return (!situacao || x.situacao === situacao) && (!filtroAcao.value || x.acao === filtroAcao.value);
+    });
+    lista.replaceChildren.apply(lista, visiveis.length ? visiveis.map(cartao) : [el("p", "dica", sugestoes.length
+      ? "Nenhuma sugestão com esses filtros." : "Nenhuma sugestão ainda. Depois de ler a árvore, clique em “Analisar com o Claude”.")]);
+  }
+
+  // --- análise: mostra o custo antes de mandar ---
+  var modal = document.getElementById("confirmar-analise"), confirmar = document.getElementById("confirmar");
+  function dolar(v) { return "US$ " + v.toFixed(2).replace(".", ","); }
+  document.getElementById("abrir-analise").addEventListener("click", function () {
+    var texto = document.getElementById("estimativa");
+    texto.textContent = "Calculando o tamanho do pedido…";
+    confirmar.disabled = true;
+    modal.showModal();
+    fetch("/arvore/estimar", { method: "POST", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (e) {
+        if (e.erro) { texto.textContent = e.erro; return; }
+        texto.textContent = e.categorias + " categorias e " + e.familias + " famílias, " + e.tokens.toLocaleString("pt-BR")
+          + " tokens, modelo " + e.modelo + ". " + (e.maximo === null ? "Custo desconhecido para este modelo."
+            : "Custo entre " + dolar(e.minimo) + " e no máximo " + dolar(e.maximo) + ", conforme o tamanho da resposta.")
+          + (e.nada_mudou ? " Nada mudou desde a última análise: ela já responde por estes dados." : "");
+        document.getElementById("repetir").value = e.nada_mudou ? "S" : "";
+        confirmar.textContent = e.nada_mudou ? "Analisar mesmo assim" : "Analisar";
+        confirmar.disabled = false;
+      })
+      .catch(function () { texto.textContent = "Não foi possível calcular. Recarregue a página; se repetir, entre de novo no C5Facil."; });
+  });
+  document.getElementById("cancelar-analise").addEventListener("click", function () { modal.close(); });
+
+  var espera;
+  busca.addEventListener("input", function () { clearTimeout(espera); espera = setTimeout(mostrarArvore, 150); });
+  inativas.addEventListener("change", mostrarArvore);
+  usadas.addEventListener("change", mostrarArvore);
+  filtroAcao.addEventListener("change", mostrarSugestoes);
+  document.getElementById("abrir-tudo").addEventListener("click", function () {
+    categorias.forEach(function (c) { abertos.add(c.id); }); mostrarArvore();
+  });
+  document.getElementById("fechar-tudo").addEventListener("click", function () { abertos.clear(); mostrarArvore(); });
+
+  fetch("/arvore/dados", { headers: { Accept: "application/json" } })
+    .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+    .then(function (dados) { preparar(dados); mostrarArvore(); mostrarSugestoes(); })
+    .catch(function () { caixa.textContent = "Não foi possível carregar a árvore. Recarregue a página; se repetir, entre de novo no C5Facil."; });
+
+  if (ANDANDO) (function acompanhar() {
+    setTimeout(function () {
+      fetch("/arvore/situacao", { headers: { Accept: "application/json" } })
+        .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+        .then(function (r) {
+          if (r.situacao !== "andamento") { location.reload(); return; }
+          document.getElementById("andamento").textContent = r.etapa + "…";
+          acompanhar();
+        })
+        .catch(acompanhar);
+    }, 2000);
+  })();
+})();
+</script>
+{% endblock %}

@@ -3,6 +3,8 @@
 Desenho do módulo que critica o cadastro de produtos e famílias e recomenda correções, combinado com a equipe em
 07 e 08/12/2026. **Implementado em parte:** as críticas por regra, desde 14/12/2026 (ver
 [Primeira entrega](#primeira-entrega-14122026)). O Claude e as fases seguintes ainda não.
+A ligação com o Claude já existe (`app/ia/claude.py`), usada desde 23/12/2026 pela
+[Árvore mercadológica](arvore-mercadologica.md).
 
 ## Primeira entrega (14/12/2026)
 

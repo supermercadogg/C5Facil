@@ -29,6 +29,7 @@ class FakeVF:
         self.fornecedores: dict[str, dict] = {}
         self.impostos: dict[str, dict] = {}  # /v1/fiscal/impostos-federais/{id}
         self.precos: list[dict] = []
+        self.secoes: dict[str, list[dict]] = {}  # "secoes", "secoes/19/grupos", "secoes/19/grupos/1/subgrupos"
         self.notas: list[dict] = []  # /v1/compra/notas-fiscais (notas de compra, com os itens)
         self.requisicoes: list[httpx.Request] = []
         self.falhas_antes: int = 0  # quantas leituras respondem 503 antes de funcionar
@@ -75,6 +76,9 @@ class FakeVF:
                        if n.get("tipoDeOperacao") == filtros.get("tipoDeOperacao", n.get("tipoDeOperacao"))
                        and any(str(i.get("produtoId")) == filtros.get("itens.produtoId") for i in n.get("itens", []))]
             return httpx.Response(200, json={"start": 0, "count": len(achadas), "total": len(achadas), "items": achadas})
+        if caminho.startswith("/v1/produto/secoes"):
+            achados = self.secoes.get(caminho.removeprefix("/v1/produto/"), [])
+            return httpx.Response(200, json={"start": 0, "count": len(achados), "total": len(achados), "items": achados})
         if caminho == "/v1/produto/precos":
             filtros = dict(t.split("==") for t in q.split(";") if "==" in t)
             achados = [p for p in self.precos if all(str(p.get(k)) == v for k, v in filtros.items())]
@@ -92,6 +96,8 @@ class FakeConsinco:
         self.tributacoes: list[dict] = [{"idTributacao": 999, "descricao": "A DEFINIR", "status": "A"},
                                         {"idTributacao": 1, "descricao": "TRIBUTADO 18%", "status": "A"}]
         self.precos: dict[int, list[dict]] = {}
+        self.categorias: list[dict] = []  # formato do GET /api/v1/Categoria
+        self.familia_categorias: list[dict] = []  # formato do GET /api/v1/Familia/familia-categoria
         self.fornecedores: list[dict] = []  # formato do GET /api/v1/Fornecedor
         self.pessoas: list[dict] = []  # formato do GET /api/v1/Pessoa
         self.requisicoes: list[httpx.Request] = []
@@ -198,6 +204,11 @@ class FakeConsinco:
             return httpx.Response(200, json={"hasNext": False, "items": achados})
         if url == f"{CAD}/api/v1/Marca" and "IdMarca" not in p and "NomeMarca" not in p:
             return self._pagina(self.marcas, p)
+        if url == f"{CAD}/api/v1/Categoria" and req.method == "GET":
+            return self._pagina([c for c in self.categorias if c["tipo"] == p.get("Tipo", c["tipo"])
+                                 and str(c["nroDivisao"]) == p.get("NroDivisao", str(c["nroDivisao"]))], p)
+        if url == f"{CAD}/api/v1/Familia/familia-categoria" and req.method == "GET":
+            return self._pagina(self.familia_categorias, p)
         if url == f"{CAD}/api/v1/Tributacao":
             return self._pagina(self.tributacoes, p)
         if url == f"{CAD}/api/v1/Tributacao/tabela-pis-cofins":

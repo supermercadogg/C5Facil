@@ -602,7 +602,9 @@ antes de gravar de novo.
   repetido.
 - **Categoria (árvore mercadológica)**: fica fora da importação de propósito. A árvore atual é a padrão do Consinco; a
   equipe vai montar à mão até 3 níveis parecidos com seção › grupo › subgrupo do VF. Depois disso dá para criar uma
-  equivalência de subgrupo do VF → categoria do Consinco.
+  equivalência de subgrupo do VF → categoria do Consinco. Desde 23/12/2026, a página
+  [Árvore mercadológica](arvore-mercadologica.md) mostra a árvore e traz sugestões do Claude para montá-la. A confirmar no
+  Consinco: a leitura por página de `GET Categoria?NroDivisao=1&Tipo=M` e de `GET Familia/familia-categoria?IdDivisao=1`.
 - **Marca**: não é usada. Vai sempre a marca do parâmetro `marca_padrao` (1 = SEM MARCA), salvo equivalência cadastrada.
 - **Códigos de venda**: todo código auxiliar do VF da unidade (EAN ou LITERAL) vai como `E` com `IndUtilVenda = S`.
   Sem nenhum, o código do VF vai também como código interno, com `S`, para o produto vender no caixa.

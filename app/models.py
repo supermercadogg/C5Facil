@@ -5,7 +5,7 @@ entrada só para a proposta mostrar os dados do fornecedor: nenhuma decisão de 
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -309,3 +309,94 @@ ACHADO_REJEITADO = "rejeitada"  # não volta enquanto o dado for o mesmo
 ACHADO_CORRIGIDO = "corrigida"  # a crítica sumiu numa rodada (o dado mudou no Consinco)
 ROTULOS_ACHADO = {ACHADO_ABERTO: "Aberta", ACHADO_ACEITO: "Aceita (corrigir no Consinco)",
                   ACHADO_REJEITADO: "Rejeitada", ACHADO_CORRIGIDO: "Corrigida"}
+
+
+# --- Árvore mercadológica (docs/arvore-mercadologica.md) ---
+# Cópia da árvore do Consinco e sugestões do Claude. Nada daqui é gravado no Consinco: a equipe faz na tela de lá.
+
+class CatalogoCategoria(Base):
+    """Uma categoria da árvore mercadológica do Consinco, da última leitura (GET /api/v1/Categoria)."""
+
+    __tablename__ = "catalogo_categoria"
+
+    id_categoria: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    id_pai: Mapped[int | None] = mapped_column(Integer, index=True)
+    nivel: Mapped[int] = mapped_column(Integer, default=1)
+    nome: Mapped[str] = mapped_column(String(100), default="")
+    aceita_familia: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(5), default="")  # A = ativa, I = inativa, F = do Consinco (A CLASSIFICAR)
+
+
+class CatalogoFamiliaCategoria(Base):
+    """A categoria de cada família: a ativa mais funda do caminho dela na árvore."""
+
+    __tablename__ = "catalogo_familia_categoria"
+
+    id_familia: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    id_categoria: Mapped[int] = mapped_column(Integer, index=True)
+
+
+class ArvoreRodada(Base):
+    """Uma leitura da árvore no Consinco ou uma análise pelo Claude, com o que foi enviado, os tokens e o custo."""
+
+    __tablename__ = "arvore_rodada"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(10), index=True)  # leitura | analise
+    iniciado_por: Mapped[str] = mapped_column(String(100))
+    iniciado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    concluido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    situacao: Mapped[str] = mapped_column(String(20), default="andamento")  # andamento | pronto | erro
+    etapa: Mapped[str] = mapped_column(String(200), default="")
+    mensagem: Mapped[str] = mapped_column(Text, default="")
+    # leitura: {"varejo_facil": [...]}; analise: a resposta do Claude
+    dados: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    resumo: Mapped[str] = mapped_column(Text, default="")
+    impressao: Mapped[str] = mapped_column(String(64), default="")  # hash do que foi analisado
+    enviado: Mapped[str] = mapped_column(Text, default="")
+    modelo: Mapped[str] = mapped_column(String(60), default="")
+    tokens_entrada: Mapped[int | None] = mapped_column(Integer)
+    tokens_saida: Mapped[int | None] = mapped_column(Integer)
+    custo: Mapped[float | None] = mapped_column(Float)  # em dólares, estimado pela tabela de preços
+
+
+class ArvoreSugestao(Base):
+    """Uma sugestão do Claude para a árvore. A chave junta a ação e os alvos: a mesma sugestão numa análise nova mantém
+    a decisão da equipe."""
+
+    __tablename__ = "arvore_sugestao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(64), unique=True)
+    rodada_id: Mapped[int] = mapped_column(ForeignKey("arvore_rodada.id"))  # a última análise que sugeriu
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    acao: Mapped[str] = mapped_column(String(20))  # criar | renomear | mover | juntar | inativar
+    categoria_id: Mapped[int | None] = mapped_column(Integer)  # a categoria existente (vazio ao criar)
+    nome: Mapped[str] = mapped_column(String(100), default="")  # criar e renomear
+    pai_id: Mapped[int | None] = mapped_column(Integer)  # criar e mover: a categoria existente mais próxima acima
+    # criar e mover: categorias também sugeridas, entre pai_id e o alvo (de cima para baixo)
+    pais_novos: Mapped[list | None] = mapped_column(JSON)
+    destino_id: Mapped[int | None] = mapped_column(Integer)  # juntar: a categoria que fica
+    aceita_familia: Mapped[bool | None] = mapped_column(Boolean)  # criar
+    familias: Mapped[list | None] = mapped_column(JSON)  # famílias que iriam para ela ou que motivaram a sugestão
+    prioridade: Mapped[str] = mapped_column(String(10), default="media")
+    motivo: Mapped[str] = mapped_column(Text, default="")
+    alerta: Mapped[str] = mapped_column(Text, default="")  # cuidado calculado pelo C5Facil
+    antes: Mapped[str] = mapped_column(Text, default="")  # como está (caminho), no momento da análise
+    depois: Mapped[str] = mapped_column(Text, default="")  # como ficaria
+    situacao: Mapped[str] = mapped_column(String(20), default="aberta", index=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    decidido_por: Mapped[str | None] = mapped_column(String(100))
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_decisao: Mapped[str] = mapped_column(Text, default="")
+
+
+# Situações de uma sugestão da árvore
+SUGESTAO_ABERTA = "aberta"
+SUGESTAO_ACEITA = "aceita"  # a fazer na tela do Consinco
+SUGESTAO_REJEITADA = "rejeitada"  # não volta
+SUGESTAO_FEITA = "feita"  # a leitura seguinte achou a árvore como sugerido
+SUGESTAO_ANTIGA = "antiga"  # estava aberta e a análise seguinte não repetiu
+ROTULOS_SUGESTAO = {SUGESTAO_ABERTA: "Aberta", SUGESTAO_ACEITA: "Aceita (fazer no Consinco)",
+                    SUGESTAO_REJEITADA: "Rejeitada", SUGESTAO_FEITA: "Feita no Consinco",
+                    SUGESTAO_ANTIGA: "De análise anterior"}

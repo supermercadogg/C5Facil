@@ -11,7 +11,8 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
 - **O Consinco é a verdade.** Consulte o Consinco antes de decidir. O banco local guarda só fluxo de trabalho
   (lotes, propostas, auditoria, configuração) e nunca é fonte de cadastro. As exceções são as tabelas `catalogo_*`,
   cópia do Consinco só para a tela de listagem (e para o nome da família na Lista de importação e a Análise
-  cadastral, e a família nas comparações de preço feitas antes de 18/12/2026), e `nfe_*`, índice dos XMLs das notas de entrada só para a proposta
+  cadastral, e a família nas comparações de preço feitas antes de 18/12/2026; as de categoria, só para a Árvore
+  mercadológica), e `nfe_*`, índice dos XMLs das notas de entrada só para a proposta
   mostrar os dados do fornecedor e sugerir o CNPJ e o código no fornecedor (o operador confere na tela): nenhuma
   decisão de gravação lê delas.
 - **Fontes externas são somente leitura.** O conector do VF bloqueia tudo que não for GET (exceto o login).
@@ -210,6 +211,14 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
   mostra "fornecedor não encontrado"), e se falta o do fornecedor da nota mais recente; a família, se o principal não é
   a empresa da nota mais recente. A sincronização guarda a raiz do CNPJ de cada código F (`fornecedor`). A
   Listagem mostra quantas críticas abertas cada linha tem.
+- Árvore mercadológica (`/arvore`, desde 23/12/2026; desenho em `docs/arvore-mercadologica.md`): cópia das categorias do
+  Consinco e sugestões do Claude (criar, renomear, mover, juntar, inativar), sem nenhuma rota de escrita no Consinco: a
+  equipe faz o que aceitar na tela de lá, e a leitura seguinte fecha a sugestão. Toda sugestão passa por `conferir`
+  (`app/arvore/sugestoes.py`) antes de aparecer. O custo é mostrado antes de cada chamada, e a chamada só sai com a
+  confirmação do operador.
+- Claude (`app/ia/claude.py`): complemento liga/desliga, nunca dependência. Chave só no `.env` (`ANTHROPIC_API_KEY`), modelo
+  no parâmetro `ia_modelo`. Os testes nunca chamam a API de verdade (`httpx2.MockTransport`; o SDK usa `httpx2`). Não mande
+  dados de pessoas nem de fornecedores.
 - Novas fontes (CSV, XLS, SysPDV, outro Consinco) implementam o protocolo em `app/fontes/base.py`
   e reaproveitam o mesmo pipeline de propostas.
 
@@ -224,6 +233,9 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
 - `app/listagem/` — sincroniza a cópia de famílias e produtos do Consinco e monta as linhas da listagem.
 - `app/analise/` — Análise cadastral: `regras.py` (críticas por regra, puras, e o vocabulário aprendido do catálogo),
   `servico.py` (rodada, achados e decisões).
+- `app/arvore/` — Árvore mercadológica: `sugestoes.py` (o que vai ao Claude e a conferência do que volta, puro),
+  `servico.py` (leitura, análise e decisões).
+- `app/ia/` — ligação com o Claude (SDK oficial), com os preços e as mensagens de erro.
 - `app/nfe/` — lê os XMLs das NF-e de entrada (`xml.py`), mantém o índice e cruza com a última entrada do VF
   (`repositorio.py`).
 - `app/web/` + `app/templates/` — telas (FastAPI + Jinja2). `app/web/campos_api.py` diz de que campo JSON do VF vem e
@@ -235,6 +247,7 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
 - `docs/analise-cadastral.md` — desenho do módulo de análise cadastral (críticas por regra e pelo Claude; as críticas
   por regra estão implementadas desde 14/12/2026, o Claude ainda não). Decisões combinadas com a equipe: parta delas e
   não reabra o que já foi decidido.
+- `docs/arvore-mercadologica.md` — desenho da Árvore mercadológica e das sugestões do Claude (23/12/2026).
 - `docs/lista-importacao.md` — desenho da Lista de importação (o que migrar e o que já foi; implementado em 10/12/2026;
   a planilha de revisão e o grupo de família saíram em 15/12/2026). Mesmas regras: parta das decisões e não
   reabra o que já foi decidido.

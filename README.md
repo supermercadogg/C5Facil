@@ -31,5 +31,8 @@ docker compose run --rm --no-deps app python -m pytest
 - **Importação › Preços** — a Sincronização de preços compara todos os produtos que já estão no Consinco; a
   Sincronização manual, só os códigos colados. As duas listam os preços diferentes, para você marcar quais atualizar.
   A gravação usa a API de Precificação do Consinco, item a item (parâmetro `precos_gravacao`; ver pendências).
+- **Árvore mercadológica** — as categorias do Consinco com as famílias de cada uma, e sugestões do Claude para criar ou
+  ajustar categorias. Nada é gravado no Consinco. As sugestões precisam de `ANTHROPIC_API_KEY` no `.env`
+  ([docs/arvore-mercadologica.md](docs/arvore-mercadologica.md)).
 - **Configurações** — parâmetros de negócio e equivalências (de-para).
 - **Histórico de gravações** — tudo o que foi enviado ao Consinco, por quem, e o que ele respondeu.

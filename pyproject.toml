@@ -12,6 +12,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "pydantic-settings>=2.4",
     "itsdangerous>=2.2",
+    "anthropic>=2.25,<3",
 ]
 
 [project.optional-dependencies]

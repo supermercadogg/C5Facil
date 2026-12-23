@@ -1,0 +1,82 @@
+# Árvore mercadológica
+
+Página dedicada à árvore de categorias do Consinco (`/arvore`), com sugestões do Claude para criar categorias, dentro da
+hierarquia, e ajustar as que existem. Implementada em 23/12/2026. Segue as decisões de
+[analise-cadastral.md](analise-cadastral.md): só críticas e recomendações, IA liga/desliga, memória no banco do C5Facil.
+
+**Ainda não confirmado no Consinco de verdade:** a leitura de todas as categorias por página
+(`GET Categoria?NroDivisao&Tipo`) e a de todos os vínculos (`GET Familia/familia-categoria?IdDivisao`). Os testes do
+Postman consultaram uma categoria e uma família de cada vez. A análise também nunca rodou com o Claude de verdade.
+
+## Como funciona
+
+1. **Ler a árvore do Consinco**: lê as categorias da divisão (`divisao_padrao`) e do tipo (`arvore_tipo`, M = mercadológica),
+   os vínculos das famílias e as seções, grupos e subgrupos do Varejo Fácil. A cópia é trocada de uma vez, só quando a
+   leitura inteira deu certo. Se só o Varejo Fácil falhar, a árvore vale, com os grupos da leitura anterior.
+2. **Analisar com o Claude**: mostra o tamanho do pedido e o custo mínimo e máximo, e só manda depois da confirmação.
+3. **Decidir**: a equipe aceita (e faz na tela do Consinco), rejeita (com o motivo) ou reabre cada sugestão.
+4. **Ler de novo**: a sugestão que já está como pedido na árvore fecha sozinha ("Feita no Consinco").
+
+**Nada é gravado no Consinco.** O módulo não tem rota de escrita. `POST Categoria`, `PATCH Categoria`,
+`POST Familia/categoria` e `POST Familia/{id}/ativar-categoria` existem na especificação e nunca foram testadas.
+
+## Categoria de cada família
+
+A família tem um vínculo em cada nível do caminho, inclusive inativos e de outras árvores (tipos C e L). Vale o vínculo
+ativo mais fundo, em categoria que não está inativa. Nas famílias 46 e 61, os vínculos vão até o último nível (1358,
+CHOCOLATE TABLETE, o 5º).
+
+A tela do Consinco (Cadastros › Categorias, botão Mix) mostra a mesma árvore, com até 5 níveis: PERECIVEIS › ACOUGUE › AVES ›
+AVES CONGELADAS › FRANGO INTEIRO. O primeiro item é "A CLASSIFICAR", do próprio Consinco, com as famílias que ninguém
+classificou. Na árvore do consumidor, ela veio da API com `status` = `F`, que a especificação não explica. Por isso, só `I`
+conta como inativa, e a categoria com outra situação além de `A` e `I` não recebe sugestão, nem as de dentro dela.
+
+## O que vai ao Claude
+
+- a orientação da equipe (parâmetro `arvore_orientacao`), escrita como está nas Configurações;
+- cada categoria: número, nível, se aceita família, situação, quantas famílias tem e o caminho;
+- cada família da cópia da Listagem: número, nome, NCM, categoria e o grupo no Varejo Fácil, quando conhecido (pelos
+  produtos lidos na importação; em 23/12/2026, 470 das 1.020 famílias);
+- os nomes das seções, grupos e subgrupos do Varejo Fácil;
+- as sugestões rejeitadas, com o motivo, e as aceitas que ainda não foram feitas.
+
+Não vão preços, custos, fornecedores nem dados de pessoas. As instruções fixas estão em `SISTEMA`
+(`app/arvore/sugestoes.py`).
+
+## Sugestões
+
+| Ação | O que é |
+|---|---|
+| Criar | Categoria nova dentro de uma existente, do primeiro nível ou de outra sugerida na mesma análise |
+| Renomear | Nome novo |
+| Mover | Outra categoria de cima; leva junto o que está dentro |
+| Juntar | Uma deixa de ser usada e as famílias passam para a outra |
+| Inativar | Categoria que a loja não usa |
+
+O C5Facil confere cada uma (`conferir`) e descarta a que não serve: nome com mais de 25 caracteres (limite do
+Consinco), nome repetido no mesmo lugar, categoria que não existe ou está inativa, categoria dentro dela mesma, ou
+sugestão que contradiz outra. A tela diz quantas foram descartadas; o motivo de cada uma fica no log. Os alertas (famílias a
+reclassificar, categoria de cima que hoje aceita família) são calculados pelo C5Facil, não pelo Claude.
+
+A chave da sugestão junta a ação e os alvos: a mesma sugestão numa análise nova mantém a decisão, e a rejeitada não
+volta. A aberta que a análise seguinte não repete fica "De análise anterior".
+
+## Claude
+
+- `app/ia/claude.py`: SDK oficial, atrás de uma interface pequena (instruções + dados + formato → resposta validada).
+- Chave em `ANTHROPIC_API_KEY`, no `.env`. Parâmetros `ia_ligada` e `ia_modelo` (padrão `claude-opus-5-5`, como em
+  [analise-cadastral.md](analise-cadastral.md#integração-com-o-claude)). O `claude-opus-5-6` custa o mesmo, mas exige que a
+  conta aceite 30 dias de retenção dos dados na Anthropic.
+- Se o modelo recusar o pedido por segurança, a API tenta outro modelo na mesma chamada (`fallbacks`).
+- Nada mudou desde a última análise (hash do pedido): só manda de novo se o operador confirmar.
+- Cada chamada fica em `arvore_rodada`: o que foi enviado, a resposta, o modelo, os tokens e o custo estimado.
+
+## Tabelas
+
+`catalogo_categoria` e `catalogo_familia_categoria` (cópia do Consinco, só para esta tela), `arvore_rodada` (leituras e
+análises) e `arvore_sugestao`.
+
+## Ainda não
+
+- Sugerir a categoria de cada família, uma por uma. A análise diz só quais famílias iriam para cada categoria nova.
+- Gravar no Consinco o que foi aceito, com aprovação item a item: depende de testar as rotas de escrita no Postman.
