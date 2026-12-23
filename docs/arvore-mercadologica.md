@@ -4,8 +4,13 @@ Página dedicada à árvore de categorias do Consinco (`/arvore`), com sugestõe
 hierarquia, e ajustar as que existem. Implementada em 23/12/2026. Segue as decisões de
 [analise-cadastral.md](analise-cadastral.md): só críticas e recomendações, IA liga/desliga, memória no banco do C5Facil.
 
+**Primeira análise de verdade (23/12/2026):** 194.774 tokens enviados, 49.606 na resposta, cerca de US$ 1,77 e quase 7
+minutos, com `claude-opus-5-5`. Vieram 59 sugestões: 57 categorias novas e a inativação de MERCEARIA e BAZAR, porque a
+orientação pedia 3 níveis. O Claude não sabe que a migração está no meio (9.147 produtos pendentes na Lista de importação
+nesse dia).
+
 **Primeira leitura de verdade (23/12/2026):** 1.949 categorias (1.944 ativas, 1.414 aceitam família, todas estas no 5º
-nível) e só 34 famílias classificadas, em 15 categorias. A análise ainda não rodou com o Claude de verdade.
+nível) e só 34 famílias classificadas, em 15 categorias.
 
 ## Como funciona
 
@@ -90,7 +95,8 @@ categorias que aceitam família e 986 famílias sem nenhuma. O Claude indica, pa
 - Se o modelo recusar o pedido por segurança, a API tenta outro modelo na mesma chamada (`fallbacks`).
 - Nada mudou desde a última análise (hash do pedido): só manda de novo se o operador confirmar.
 - Cada análise fica em `arvore_rodada`: o que foi enviado, as respostas, o modelo, os tokens e o custo estimado, inclusive o
-  da resposta que chegou e não serviu.
+  da resposta que chegou e não serviu. A aba "Histórico do Claude" (`/arvore/claude`) mostra tudo, inclusive as instruções
+  fixas (guardadas desde 23/12/2026) e quanto veio do cache. A contagem de tokens antes do envio é gratuita e não entra.
 
 ## Tabelas
 

@@ -220,6 +220,7 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
   confirmação do operador.
   A aba "Classificar famílias" (`/arvore/familias`) indica uma categoria existente para cada família sem categoria, em lotes, com
   a lista de categorias em cache. Só uma indicação por família fica aberta ou aceita; a categoria rejeitada não volta para ela.
+  A aba "Histórico do Claude" (`/arvore/claude`) mostra cada envio, com o texto, a resposta e o custo (`arvore_rodada`).
 - Claude (`app/ia/claude.py`): complemento liga/desliga, nunca dependência. Chave só no `.env` (`ANTHROPIC_API_KEY`), modelo
   no parâmetro `ia_modelo`. Os testes nunca chamam a API de verdade (`httpx2.MockTransport`; o SDK usa `httpx2`). Não mande
   dados de pessoas nem de fornecedores.

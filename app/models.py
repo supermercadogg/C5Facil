@@ -355,8 +355,12 @@ class ArvoreRodada(Base):
     impressao: Mapped[str] = mapped_column(String(64), default="")  # hash do que foi analisado
     enviado: Mapped[str] = mapped_column(Text, default="")
     modelo: Mapped[str] = mapped_column(String(60), default="")
-    tokens_entrada: Mapped[int | None] = mapped_column(Integer)
+    instrucoes: Mapped[str | None] = mapped_column(Text)  # a parte fixa do pedido; vazio nas rodadas antigas
+    tokens_entrada: Mapped[int | None] = mapped_column(Integer)  # com os do cache
     tokens_saida: Mapped[int | None] = mapped_column(Integer)
+    tokens_cache_gravado: Mapped[int | None] = mapped_column(Integer)
+    tokens_cache_lido: Mapped[int | None] = mapped_column(Integer)
+    chamadas: Mapped[int | None] = mapped_column(Integer)  # respostas recebidas e cobradas
     custo: Mapped[float | None] = mapped_column(Float)  # em dólares, estimado pela tabela de preços
 
 

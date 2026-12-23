@@ -1,6 +1,8 @@
 """Árvore mercadológica: a árvore de categorias do Consinco (cópia) e as sugestões do Claude, com aceitar, rejeitar e
 reabrir. Nada daqui grava no Consinco: a equipe faz na tela de lá, e a leitura seguinte fecha a sugestão."""
 
+import json
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,6 +93,27 @@ async def decidir(sugestao_id: int, acao: str = Form(...), motivo: str = Form(""
     except ValueError as e:
         return JSONResponse({"erro": str(e)}, status_code=409)
     return JSONResponse({"sugestao": servico.linha_sugestao(x)})
+
+
+# --- Histórico do Claude ---
+
+TIPOS_CLAUDE = {servico.ANALISE: "Análise da árvore", servico.FAMILIAS: "Classificação de famílias"}
+
+
+@rotas.get("/claude")
+async def historico(request: Request, _=Depends(operador), s: AsyncSession = Depends(db.sessao)):
+    return tela(request, "arvore/historico.html", rodadas=await servico.historico(s), TIPOS=TIPOS_CLAUDE,
+                custo_total=await servico.custo_total(s), familias=await classificacao.resumo(s))
+
+
+@rotas.get("/claude/{rodada_id}")
+async def historico_envio(request: Request, rodada_id: int, _=Depends(operador), s: AsyncSession = Depends(db.sessao)):
+    rodada = await s.get(m.ArvoreRodada, rodada_id)
+    if rodada is None or rodada.tipo not in TIPOS_CLAUDE:
+        avisar(request, "Esse envio ao Claude não existe.", "erro")
+        return _voltar("/arvore/claude")
+    resposta = json.dumps(rodada.dados, ensure_ascii=False, indent=2) if rodada.dados else ""
+    return tela(request, "arvore/envio.html", r=rodada, tipo=TIPOS_CLAUDE[rodada.tipo], resposta=resposta)
 
 
 # --- Classificação das famílias ---

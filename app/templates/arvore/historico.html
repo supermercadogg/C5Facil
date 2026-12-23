@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "arvore/_claude.html" import inteiro, dolar, duracao, situacao, acompanhar %}
+{% block titulo %}Histórico do Claude · C5Facil{% endblock %}
+{% block largura %}largo{% endblock %}
+{% set andando = rodadas and rodadas[0].situacao == "andamento" %}
+{% block conteudo %}
+<h1>Histórico do Claude</h1>
+<p class="dica">Tudo o que o C5Facil pediu ao Claude: quem pediu, o texto enviado, a resposta e quanto custou. Clique no nome do envio para ver os textos. O custo é
+  estimado pela tabela de preços; o valor cobrado está no <a href="https://platform.claude.com" target="_blank" rel="noopener">painel
+  da Anthropic</a>. A contagem feita antes de cada envio é gratuita e não aparece aqui.</p>
+
+<nav class="filtros" aria-label="Árvore mercadológica">
+  <a href="/arvore">Árvore e sugestões</a>
+  <a href="/arvore/familias">Classificar famílias ({{ familias.sem_categoria }} sem categoria)</a>
+  <a class="ativo" href="/arvore/claude">Histórico do Claude</a>
+</nav>
+
+{% if andando %}<div class="aviso" id="andamento" aria-live="polite">{{ rodadas[0].etapa }}…</div>{% endif %}
+<p>Total até hoje: <strong>{{ dolar(custo_total) }}</strong></p>
+
+<div class="tabela-rolagem">
+  <table class="listagem">
+    <thead><tr><th>Quando</th><th>Quem</th><th>O que</th><th>Situação</th><th>Resultado</th><th>Modelo</th>
+      <th class="num">Tokens enviados</th><th class="num">Tokens da resposta</th><th class="num">Custo</th><th>Duração</th></tr></thead>
+    <tbody>
+    {% for r in rodadas %}
+      <tr>
+        <td>{{ r.iniciado_em|data_hora }}</td>
+        <td>{{ r.iniciado_por }}</td>
+        <td><a href="/arvore/claude/{{ r.id }}">{{ TIPOS[r.tipo] }}</a></td>
+        <td>{{ situacao(r) }}</td>
+        <td class="quebra-linha">{{ r.mensagem or "—" }}</td>
+        <td>{{ r.modelo }}</td>
+        <td class="num">{{ inteiro(r.tokens_entrada) }}</td>
+        <td class="num">{{ inteiro(r.tokens_saida) }}</td>
+        <td class="num">{{ dolar(r.custo) }}</td>
+        <td>{{ duracao(r) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="10">Nada foi pedido ao Claude ainda.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if andando %}{{ acompanhar() }}{% endif %}
+{% endblock %}

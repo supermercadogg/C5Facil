@@ -193,7 +193,7 @@ async def estimar(s: AsyncSession, claude: Claude, limite: int | None = None) ->
 
 async def comecar(s: AsyncSession, claude: Claude, usuario: str, limite: int | None = None) -> tuple:
     pedido = await montar_pedido(s, claude, limite)
-    rodada = await servico.comecar(s, servico.FAMILIAS, usuario, modelo=pedido.modelo,
+    rodada = await servico.comecar(s, servico.FAMILIAS, usuario, modelo=pedido.modelo, instrucoes=SISTEMA,
                                    enviado=f"{pedido.fixo}\n\n{pedido.texto(pedido.familias)}")
     return rodada, pedido
 

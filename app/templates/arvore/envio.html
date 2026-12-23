@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "arvore/_claude.html" import inteiro, dolar, duracao, situacao, acompanhar %}
+{% block titulo %}{{ tipo }} · C5Facil{% endblock %}
+{% block largura %}largo{% endblock %}
+{% block conteudo %}
+<p><a href="/arvore/claude">‹ Histórico do Claude</a></p>
+<h1>{{ tipo }}</h1>
+{% if r.situacao == "andamento" %}<div class="aviso" id="andamento" aria-live="polite">{{ r.etapa }}…</div>
+{% elif r.situacao == "erro" %}<div class="aviso erro">{{ r.mensagem }}</div>{% endif %}
+
+<section class="cartao">
+  <dl>
+    <dt>Situação</dt><dd>{{ situacao(r) }}</dd>
+    {% if r.situacao == "pronto" %}<dt>Resultado</dt><dd>{{ r.mensagem }}</dd>{% endif %}
+    <dt>Pedido em</dt><dd>{{ r.iniciado_em|data_hora('%d/%m/%Y %H:%M:%S') }}, por {{ r.iniciado_por }}</dd>
+    <dt>Duração</dt><dd>{{ duracao(r) }}</dd>
+    <dt>Modelo</dt><dd>{{ r.modelo }}</dd>
+    {% if r.chamadas is not none %}<dt>Respostas recebidas</dt><dd>{{ r.chamadas }}</dd>{% endif %}
+    <dt>Tokens enviados</dt><dd>{{ inteiro(r.tokens_entrada) }}{% if r.tokens_cache_lido %}, dos quais {{ inteiro(r.tokens_cache_lido) }} saíram do cache, que é mais barato{% endif %}</dd>
+    <dt>Tokens da resposta</dt><dd>{{ inteiro(r.tokens_saida) }} <small>(com o raciocínio do Claude, que é cobrado e não é guardado)</small></dd>
+    <dt>Custo estimado</dt><dd>{{ dolar(r.custo) }}</dd>
+  </dl>
+</section>
+
+{% if r.resumo %}<section class="cartao"><h2>Resumo do Claude</h2><p class="resumo-ia">{{ r.resumo }}</p></section>{% endif %}
+
+<section class="cartao textos-claude">
+  <details>
+    <summary>Instruções fixas</summary>
+    {% if r.instrucoes %}<pre>{{ r.instrucoes }}</pre>{% else %}<p>Não foram guardadas: este envio é anterior a esta tela.</p>{% endif %}
+  </details>
+  <details>
+    <summary>Dados enviados ({{ inteiro(r.enviado|length) }} letras)</summary>
+    {% if r.tipo == "familias" %}<p class="dica">As famílias vão em lotes: cada lote leva as categorias, os exemplos e uma parte das famílias.</p>{% endif %}
+    <pre>{{ r.enviado }}</pre>
+  </details>
+  <details>
+    <summary>Resposta do Claude</summary>
+    {% if resposta %}<p class="dica">Como chegou, antes de o C5Facil conferir e descartar o que não serve.</p><pre>{{ resposta }}</pre>
+    {% elif r.situacao == "andamento" %}<p>Ainda não chegou.</p>
+    {% else %}<p>Não chegou uma resposta que sirva.</p>{% endif %}
+  </details>
+</section>
+{% if r.situacao == "andamento" %}{{ acompanhar() }}{% endif %}
+{% endblock %}

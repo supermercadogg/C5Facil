@@ -17,6 +17,8 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e
 - Árvore mercadológica, aba "Classificar famílias": o Claude indica, para cada família sem categoria, uma das que já existem na
   árvore, com a confiança e a dúvida. A equipe aceita (uma ou as marcadas), troca por outra ou rejeita, com o motivo, e
   classifica na tela do Consinco. Dá para mandar poucas famílias primeiro, e o custo aparece antes. Nada é gravado no Consinco.
+- Árvore mercadológica, aba "Histórico do Claude": tudo o que foi pedido ao Claude, com quem pediu, as instruções, os dados
+  enviados, a resposta, os tokens, o custo estimado e a duração.
 - Pacotes de conhecimento das APIs do Consinco (`skills/consinco/`) e do Varejo Fácil (`skills/varejofacil/`), em
   formato Agent Skill, um por sistema, para usar em outras IAs e outros projetos: rotas, formatos, comportamentos
   confirmados, limites e armadilhas, com o grau de certeza de cada fato. Sem host, credencial nem dado pessoal.

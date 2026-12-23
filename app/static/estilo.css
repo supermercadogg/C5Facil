@@ -250,3 +250,5 @@ table.analise .mensagem-linha { display: block; font-size: .76rem; white-space: 
 .resumo-ia { margin: 0; white-space: pre-line; }
 table.classificacao td.acoes-achado input { width: 340px; }
 table.classificacao td small.motivo-ia { color: var(--alerta); }
+.textos-claude summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
+.textos-claude pre { max-height: 65vh; white-space: pre-wrap; overflow-wrap: anywhere; }

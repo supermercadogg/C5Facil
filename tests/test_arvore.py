@@ -570,3 +570,42 @@ def test_tela_de_classificar(vf, consinco, database_url, fake_consinco, fake_vf,
         r = cliente.post(f"/arvore/familias/{x}/trocar", data={"categoria": "970"}).json()
         assert {(li["categoria"], li["situacao"]) for li in r["linhas"]} == {(951, "rejeitada"), (970, "aceita")}
     assert fake_consinco.escritas == []
+
+
+async def test_historico_guarda_instrucoes_e_cache(fake_consinco, fake_vf, sessao_consinco, vf, fabrica, s, claude, fake_claude):
+    await preparar_classificacao(s, fake_consinco, fake_vf, sessao_consinco, vf, fabrica)
+    fake_claude.corpo = indicar((55, 970, "alta", ""), (70, 970, "alta", ""))
+    rodada = await classificar(s, fabrica, claude)
+    assert rodada.instrucoes == cl.SISTEMA and rodada.chamadas == 1
+    assert (rodada.tokens_cache_gravado, rodada.tokens_cache_lido) == (0, 0)
+    assert [r.id for r in await servico.historico(s)] == [rodada.id]  # a leitura da árvore não entra
+
+
+def test_tela_do_historico(vf, consinco, database_url, fake_consinco, fake_vf, claude):
+    preencher(fake_consinco, fake_vf)
+    with TestClient(criar_app(vf=vf, consinco=consinco, database_url=database_url, claude=claude)) as cliente:
+        assert cliente.get("/arvore/claude", follow_redirects=False).status_code == 303  # precisa entrar
+        cliente.post("/entrar", data={"usuario": "fulano", "senha": "certa", "volta": "/"})
+        assert "Nada foi pedido ao Claude ainda" in cliente.get("/arvore/claude").text
+
+        async def gravar():
+            async with cliente.app.state.fabrica() as s:
+                s.add_all([
+                    m.ArvoreRodada(tipo="leitura", iniciado_por="fulano", situacao="pronto"),
+                    m.ArvoreRodada(tipo="analise", iniciado_por="fulano", situacao="pronto", modelo="claude-opus-5-5",
+                                   mensagem="2 sugestão(ões)", enviado="<familias>\n1 | PÃO", tokens_entrada=194774,
+                                   tokens_saida=49606, custo=1.771, dados={"resumo": "Falta PADARIA à árvore"},
+                                   concluido_em=m.agora()),
+                    m.ArvoreRodada(tipo="familias", iniciado_por="beltrano", etapa="Classificando", enviado="x")])
+                await s.commit()
+        cliente.portal.call(gravar)
+
+        lista = cliente.get("/arvore/claude").text
+        assert "194.774" in lista and "US$ 1,77" in lista and "Classificando…" in lista
+        assert "/arvore/claude/2" in lista and "/arvore/claude/1\"" not in lista
+        envio = cliente.get("/arvore/claude/2").text
+        assert "&lt;familias&gt;\n1 | PÃO" in envio and "Falta PADARIA à árvore" in envio
+        assert "este envio é anterior a esta tela" in envio
+        assert "Ainda não chegou" in cliente.get("/arvore/claude/3").text
+        assert "não existe" in cliente.get("/arvore/claude/1").text  # a leitura não é envio ao Claude
+        assert "não existe" in cliente.get("/arvore/claude/99").text

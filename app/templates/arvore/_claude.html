@@ -1,0 +1,19 @@
+{# Números de um envio ao Claude, usados na lista e no detalhe. #}
+{% macro inteiro(n) %}{{ "{:,}".format(n).replace(",", ".") if n is not none else "—" }}{% endmacro %}
+{% macro dolar(v) %}{{ "US$ " ~ ("%.2f"|format(v))|replace(".", ",") if v is not none else "—" }}{% endmacro %}
+{% macro duracao(r) %}{% if r.concluido_em %}{% set seg = (r.concluido_em - r.iniciado_em).total_seconds()|int %}{{ seg // 60 }} min {{ seg % 60 }} s{% else %}—{% endif %}{% endmacro %}
+{% macro situacao(r) %}{% if r.situacao == "pronto" %}<span class="selo gravado">Pronto</span>{% elif r.situacao == "erro" %}<span class="selo falha">Parou</span>{% else %}<span class="selo pendente">Em andamento</span>{% endif %}{% endmacro %}
+{% macro acompanhar() %}<script>
+(function acompanhar() {
+  setTimeout(function () {
+    fetch("/arvore/situacao", { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+      .then(function (r) {
+        if (r.situacao !== "andamento") { location.reload(); return; }
+        document.getElementById("andamento").textContent = r.etapa + "…";
+        acompanhar();
+      })
+      .catch(acompanhar);
+  }, 2000);
+})();
+</script>{% endmacro %}

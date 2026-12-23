@@ -24,7 +24,9 @@ COLUNAS_NOVAS = [("auditoria", "metodo_cadastro", "VARCHAR(30)"), ("catalogo_fam
                  ("catalogo_familia", "marca", "VARCHAR(120)"), ("proposta", "id_familia", "INTEGER"),
                  ("proposta", "rascunho", "JSON"), ("proposta", "lido_em", "TIMESTAMP WITH TIME ZONE"),
                  ("proposta", "adicionado_por", "VARCHAR(100)"),
-                 ("proposta", "adicionado_em", "TIMESTAMP WITH TIME ZONE")]
+                 ("proposta", "adicionado_em", "TIMESTAMP WITH TIME ZONE"),
+                 ("arvore_rodada", "instrucoes", "TEXT"), ("arvore_rodada", "tokens_cache_gravado", "INTEGER"),
+                 ("arvore_rodada", "tokens_cache_lido", "INTEGER"), ("arvore_rodada", "chamadas", "INTEGER")]
 
 
 def _colunas_que_faltam(conn) -> list[tuple[str, str, str]]:

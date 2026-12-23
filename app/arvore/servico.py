@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import defer
 
 from app import models as m
 from app.arvore import sugestoes as sug
@@ -281,7 +282,8 @@ async def comecar_analise(s: AsyncSession, claude: Claude, usuario: str, *, repe
     pedido = await montar_pedido(s, claude)
     if not repetir and await _nada_mudou(s, pedido.impressao):
         raise Impedido("Nada mudou desde a última análise: a árvore, as famílias e as decisões são as mesmas.")
-    rodada = await comecar(s, ANALISE, usuario, impressao=pedido.impressao, modelo=pedido.modelo, enviado=pedido.texto)
+    rodada = await comecar(s, ANALISE, usuario, impressao=pedido.impressao, modelo=pedido.modelo, enviado=pedido.texto,
+                           instrucoes=sug.SISTEMA)
     return rodada, pedido
 
 
@@ -328,6 +330,9 @@ def somar_uso(rodada: m.ArvoreRodada, uso: Uso, pedido: str) -> None:
     rodada.modelo = uso.modelo
     rodada.tokens_entrada = (rodada.tokens_entrada or 0) + uso.tokens_entrada
     rodada.tokens_saida = (rodada.tokens_saida or 0) + uso.saida
+    rodada.tokens_cache_gravado = (rodada.tokens_cache_gravado or 0) + uso.cache_gravado
+    rodada.tokens_cache_lido = (rodada.tokens_cache_lido or 0) + uso.cache_lido
+    rodada.chamadas = (rodada.chamadas or 0) + 1
     valor = uso.custo(pedido)
     if valor is not None:
         rodada.custo = (rodada.custo or 0.0) + valor
@@ -398,6 +403,15 @@ async def dados(s: AsyncSession) -> dict:
         "familias": [{"id": f.id, "nome": f.nome, "categoria": f.categoria} for f in await familias_da_copia(s)],
         "sugestoes": [linha_sugestao(x) for x in sugestoes],
     }
+
+
+async def historico(s: AsyncSession, limite: int = 200) -> list[m.ArvoreRodada]:
+    """O que foi pedido ao Claude, do mais novo para o mais antigo, sem os textos (são grandes)."""
+    return list((await s.scalars(
+        select(m.ArvoreRodada).where(m.ArvoreRodada.tipo.in_((ANALISE, FAMILIAS)))
+        .options(defer(m.ArvoreRodada.enviado), defer(m.ArvoreRodada.instrucoes), defer(m.ArvoreRodada.dados),
+                 defer(m.ArvoreRodada.resumo))
+        .order_by(m.ArvoreRodada.id.desc()).limit(limite))).all())
 
 
 async def custo_total(s: AsyncSession) -> float:
