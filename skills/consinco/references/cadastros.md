@@ -191,6 +191,13 @@ POST CE/Familia/lista-venda
 - `GET CE/Categoria?IdCategoria=945`: `idCategoria`, `nroDivisao`, `tipo` (`M` mercadológica, `C`...),
   `nivelHierarquia`, `descricao`, `aceitaFamilia` (`S` só nos níveis que aceitam família), `idCategoriaPai`, `status`,
   `caminhoCompleto`. **Confirmado.**
+- `GET CE/Categoria?NroDivisao=1&Tipo=M&Page=1&PageSize=500`: a árvore inteira, uma categoria por item, com o pai em
+  `idCategoriaPai`. **Confirmado pelo uso (23/12/2026):** 1.949 categorias, até 5 níveis ativos; só o último aceita família.
+- `GET CE/Familia/familia-categoria?IdDivisao=1&Page=1&PageSize=500`: os vínculos de todas as famílias. **Confirmado pelo uso
+  (23/12/2026).** Cada família tem um vínculo por nível do caminho e também nas árvores `C` e `L`; os antigos ficam com
+  `status` = `I`. A categoria da família é o vínculo ativo mais fundo na árvore `M`.
+- `status` da categoria: além de `A` e `I`, a "A CLASSIFICAR" e a "FAMILIAS" de dentro dela vêm com `F`, que a especificação não
+  cita. Aparecem normalmente na tela do Consinco: não trate `F` como inativa. **Confirmado (23/12/2026).**
 - `GET CE/Categoria/arvore-familia?IdFamilia=46&NroDivisao=1&Tipo=M`: a árvore até a família, aninhada em
   `categoriasFilho`. **Os três filtros são obrigatórios**: só com `IdFamilia`, 400 `"O(s) filtro(s) IdFamilia,
   NroDivisao e Tipo é(são) obrigatório(s) para realizar a consulta."`. **Confirmado (23/11/2026).**

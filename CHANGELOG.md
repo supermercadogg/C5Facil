@@ -41,6 +41,8 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e
 
 ### Corrigido
 
+- Depois de uma atualização, o navegador podia continuar com o arquivo de estilos antigo e mostrar uma tela nova sem
+  formatação. O endereço do arquivo agora muda junto com o conteúdo.
 - Listagem: algumas famílias apareciam só com o número, sem nome nem dados fiscais (940 e 1140 em 23/12/2026). A leitura
   do Consinco por páginas pode repetir um item e pular outro. Agora o C5Facil percebe a repetição e lê de novo, e a
   família de um produto que mesmo assim faltar é lida pelo número. Vale também para as outras leituras completas

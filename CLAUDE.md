@@ -28,6 +28,8 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
 
 - Código, telas e mensagens em português. Telas sem jargão de sistema; mensagens de erro dizem o que
   aconteceu e o que fazer.
+- Arquivo de `app/static/` entra na tela por `ESTATICO` (`app/web/base.py`), que põe o hash do conteúdo no endereço: sem
+  isso, o navegador usa a cópia antiga depois de uma atualização.
 - Arquivos abertos no terminal por SSH (`.env`, `.env.example`, `docker-compose.yml`, `Dockerfile`, scripts)
   ficam só em ASCII: sem acentos nem cedilha, nem nos comentários (ex.: "nao", "sessao", "Varejo Facil").
 - Código de transição (`TipoCodigo="I"`) do produto no Consinco = id do produto no VF. É a chave entre os sistemas.

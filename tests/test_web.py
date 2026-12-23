@@ -1,5 +1,6 @@
 import json
 from urllib.parse import urlencode
+import re
 import time
 
 import httpx
@@ -506,3 +507,8 @@ def test_datas_das_telas_vem_no_fuso_do_host(monkeypatch):
     finally:
         monkeypatch.delenv("TZ")
         time.tzset()
+
+
+def test_estilo_novo_nao_fica_preso_na_copia_do_navegador(cliente):
+    endereco = re.search(r'href="(/static/estilo\.css\?v=\w+)"', cliente.get("/entrar").text).group(1)
+    assert cliente.get(endereco).status_code == 200

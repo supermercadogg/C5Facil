@@ -1,6 +1,7 @@
 """Peças comuns das telas: login do operador, avisos e tarefas em segundo plano."""
 
 import asyncio
+import hashlib
 from pathlib import Path
 
 from fastapi import Request
@@ -23,6 +24,17 @@ templates.env.globals["DESCRICAO_COMPLETA_MAX"] = DESCRICAO_COMPLETA_MAX
 templates.env.globals["CODIGO_ACESSO_MAX"] = CODIGO_ACESSO_MAX
 templates.env.globals["CAMPOS_API"] = CAMPOS_TELA
 templates.env.globals["METODOS_CADASTRO"] = m.METODOS_CADASTRO
+
+
+
+def _estatico(nome: str) -> str:
+    """Endereço do arquivo com o hash do conteúdo: quando o arquivo muda, o navegador não usa a cópia antiga."""
+    conteudo = (Path(__file__).parent.parent / "static" / nome).read_bytes()
+    return f"/static/{nome}?v={hashlib.sha256(conteudo).hexdigest()[:10]}"
+
+
+# Calculado uma vez, ao subir: os arquivos só mudam com a imagem do aplicativo.
+templates.env.globals["ESTATICO"] = {n: _estatico(n) for n in ("estilo.css", "colunas.js")}
 
 
 def _reais(valor) -> str:

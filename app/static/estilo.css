@@ -207,18 +207,39 @@ table.analise .mensagem-linha { display: block; font-size: .76rem; white-space: 
 @media (max-width: 900px) { .arvore-colunas { grid-template-columns: 1fr; } }
 .arvore-opcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; }
 .arvore-opcoes label { margin: 0; }
-.arvore { max-height: 70vh; overflow: auto; }
-.arvore ul { list-style: none; margin: 0; padding-left: 20px; }
-.arvore > ul { padding-left: 0; }
-.arvore .no { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.arvore-legenda { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; padding-bottom: 8px; font-size: .82rem;
+  color: var(--suave); border-bottom: 1px solid var(--borda); }
+.arvore-legenda > span { display: inline-flex; align-items: center; gap: 5px; }
+.arvore { max-height: 70vh; overflow: auto; font-size: .92rem; }
+.arvore ul { list-style: none; margin: 0 0 0 13px; padding-left: 9px; border-left: 1px solid var(--borda); }
+.arvore > ul { margin: 0; padding: 0; border: 0; }
+.arvore .no { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 8px 2px 4px; border-radius: 5px; }
+.arvore .no.abrivel { cursor: pointer; }
 .arvore .no:hover { background: var(--fundo); }
 .arvore .no.destaque { background: var(--alerta-fundo); }
-.arvore .no.inativa .nome { color: var(--suave); text-decoration: line-through; }
-.arvore .abre { flex: none; width: 20px; padding: 0; background: none; color: var(--suave); text-align: center; }
-.arvore small { color: var(--suave); }
-.arvore .familia-no { padding: 1px 4px 1px 30px; font-size: .9rem; }
-.arvore .sugerida { padding: 2px 4px 2px 30px; color: var(--ok); }
-.arvore .sugerida ul { padding-left: 0; }
+.arvore .nome { overflow-wrap: anywhere; }
+.arvore > ul > li > .no .nome { font-weight: 600; }
+.arvore .no.vazia .nome { color: var(--suave); font-weight: normal; }
+.arvore .no.inativa .nome { text-decoration: line-through; }
+.arvore .numero { flex: none; color: #8a93a3; font-size: .78rem; }
+.arvore .selo { flex: none; font-size: .72rem; padding: 0 7px; }
+.arvore .selo:not(.pendente):not(.gravado) { border: 1px solid var(--borda); }
+.quantas { flex: none; min-width: 26px; padding: 0 7px; border-radius: 999px; background: #e3edfd; color: var(--primaria-escura);
+  font-size: .78rem; font-weight: 600; text-align: center; }
+.arvore .quantas { margin-left: auto; }
+.arvore .sem-categoria .quantas { background: var(--alerta-fundo); color: var(--alerta); }
+.arvore .abre { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 4px; background: none; }
+.arvore button.abre { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%235d6677' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' d='M6 4l4 4-4 4'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.arvore button.abre.aberto { transform: rotate(90deg); }
+.arvore button.abre:hover { background-color: var(--borda); }
+.icone { flex: none; display: inline-block; width: 16px; height: 16px; background: center / contain no-repeat; }
+.icone.pasta { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f2c14e' stroke='%23b98a1d' d='M1.5 3.5h4.3l1.4 1.6h7.3v8.4h-13z'/%3E%3C/svg%3E"); }
+.icone.pasta.aberta { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f7dc94' stroke='%23b98a1d' d='M1.5 13.5v-10h4.3l1.4 1.6h6.3v2'/%3E%3Cpath fill='%23f2c14e' stroke='%23b98a1d' stroke-linejoin='round' d='M1.5 13.5l2.2-6h11.8l-2.2 6z'/%3E%3C/svg%3E"); }
+.icone.folha { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fff' stroke='%235d6677' d='M3.5 1.5h6l3 3v10h-9z'/%3E%3Cpath stroke='%231f6feb' d='M5.5 7.5h5M5.5 9.5h5M5.5 11.5h3'/%3E%3C/svg%3E"); }
+.icone.produto { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%231f6feb'/%3E%3C/svg%3E"); }
+.arvore .vazia .icone { opacity: .55; }
+.arvore .familia-no { min-height: 24px; }
+.arvore .sugerida .nome { color: var(--ok); font-weight: 600; }
 .sugestao { padding: 14px 18px; margin-bottom: 12px; }
 .sugestao p { margin: 8px 0; }
 .sugestao-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }

@@ -4,9 +4,8 @@ Página dedicada à árvore de categorias do Consinco (`/arvore`), com sugestõe
 hierarquia, e ajustar as que existem. Implementada em 23/12/2026. Segue as decisões de
 [analise-cadastral.md](analise-cadastral.md): só críticas e recomendações, IA liga/desliga, memória no banco do C5Facil.
 
-**Ainda não confirmado no Consinco de verdade:** a leitura de todas as categorias por página
-(`GET Categoria?NroDivisao&Tipo`) e a de todos os vínculos (`GET Familia/familia-categoria?IdDivisao`). Os testes do
-Postman consultaram uma categoria e uma família de cada vez. A análise também nunca rodou com o Claude de verdade.
+**Primeira leitura de verdade (23/12/2026):** 1.949 categorias (1.944 ativas, 1.414 aceitam família, todas estas no 5º
+nível) e só 34 famílias classificadas, em 15 categorias. A análise ainda não rodou com o Claude de verdade.
 
 ## Como funciona
 
@@ -28,7 +27,7 @@ CHOCOLATE TABLETE, o 5º).
 
 A tela do Consinco (Cadastros › Categorias, botão Mix) mostra a mesma árvore, com até 5 níveis: PERECIVEIS › ACOUGUE › AVES ›
 AVES CONGELADAS › FRANGO INTEIRO. O primeiro item é "A CLASSIFICAR", do próprio Consinco, com as famílias que ninguém
-classificou. Na árvore do consumidor, ela veio da API com `status` = `F`, que a especificação não explica. Por isso, só `I`
+classificou. Ela e a "FAMILIAS" de dentro vêm da API com `status` = `F`, que a especificação não explica. Por isso, só `I`
 conta como inativa, e a categoria com outra situação além de `A` e `I` não recebe sugestão, nem as de dentro dela.
 
 ## O que vai ao Claude

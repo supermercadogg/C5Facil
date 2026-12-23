@@ -46,6 +46,9 @@
       <button type="button" class="link" id="abrir-tudo">Abrir tudo</button>
       <button type="button" class="link" id="fechar-tudo">Fechar tudo</button>
     </div>
+    <p class="arvore-legenda"><span><span class="icone pasta"></span> tem categorias dentro</span>
+      <span><span class="icone folha"></span> aceita família</span> <span><span class="icone produto"></span> família</span>
+      <span><span class="quantas">12</span> quantas famílias tem</span></p>
     <div id="arvore" class="arvore">Carregando…</div>
   </section>
 
@@ -141,15 +144,47 @@
     function familiasDe(id) {
       return (daCategoria[id] || []).filter(function (f) { return !palavras.length || bate(normal(f.id + " " + f.nome)); });
     }
+    function contagem(n) {
+      var c = el("span", "quantas", n.toLocaleString("pt-BR"));
+      c.title = n.toLocaleString("pt-BR") + (n === 1 ? " família" : " famílias");
+      return c;
+    }
+    // Uma linha da árvore: seta, ícone, nome, número e, à direita, etiquetas e quantas famílias tem.
+    function no(op) {
+      var linha = el("div", "no" + (op.classe ? " " + op.classe : ""));
+      if (op.chave !== undefined) {
+        var alternar = function () {
+          if (achadas) return;  // na busca, já vem aberto até o que foi achado
+          if (abertos.has(op.chave)) abertos.delete(op.chave); else abertos.add(op.chave);
+          mostrarArvore();
+        };
+        var b = botao("", "abre" + (op.aberto ? " aberto" : ""), function (e) { e.stopPropagation(); alternar(); });
+        b.setAttribute("aria-label", (op.aberto ? "Fechar " : "Abrir ") + op.nome);
+        b.setAttribute("aria-expanded", op.aberto);
+        b.disabled = !!achadas;
+        linha.appendChild(b);
+        linha.classList.add("abrivel");
+        linha.addEventListener("click", alternar);
+      } else linha.appendChild(el("span", "abre"));
+      var icone = el("span", "icone " + op.icone + (op.aberto ? " aberta" : ""));
+      if (op.dica) icone.title = op.dica;
+      linha.appendChild(icone);
+      linha.appendChild(el("span", "nome", op.nome));
+      if (op.numero) linha.appendChild(el("span", "numero", op.numero));
+      (op.etiquetas || []).forEach(function (e) { linha.appendChild(el("span", "selo" + (e[1] ? " " + e[1] : ""), e[0])); });
+      if (op.total) linha.appendChild(contagem(op.total));
+      return linha;
+    }
     function itemFamilia(f) {
-      var li = el("li", "familia-no", f.nome + " ");
-      li.appendChild(el("small", "", "família " + f.id));
+      var li = el("li");
+      li.appendChild(no({ classe: "familia-no", icone: "produto", dica: "Família", nome: f.nome, numero: f.id }));
       return li;
     }
     function novasEm(pai, nomes) {
       return (novas[lugar(pai, nomes)] || []).map(function (x) {
-        var li = el("li", "sugerida", "+ " + x.nome + " ");
-        li.appendChild(el("small", "", x.situacao === "aceita" ? "aceita, a criar" : "sugerida"));
+        var li = el("li");
+        li.appendChild(no({ classe: "sugerida", icone: x.aceita_familia ? "folha" : "pasta", nome: x.nome,
+                            etiquetas: [[x.situacao === "aceita" ? "aceita, a criar" : "sugerida", "gravado"]] }));
         var dentro = novasEm(pai, nomes.concat(x.nome));
         if (dentro.length) { var ul = el("ul"); dentro.forEach(function (d) { ul.appendChild(d); }); li.appendChild(ul); }
         return li;
@@ -161,26 +196,25 @@
         if (!c.ativa && !inativas.checked) return;
         if (usadas.checked && !totais[c.id]) return;
         if (achadas && !achadas.has(c.id)) return;
-        var li = el("li"), linha = el("div", "no" + (c.ativa ? "" : " inativa") + (destaque === c.id ? " destaque" : ""));
-        linha.id = "cat-" + c.id;
         var temDentro = (filhos[c.id] || []).length || (daCategoria[c.id] || []).length || (novas[lugar(c.id, [])] || []).length;
         // Na busca, abre só o caminho até o que foi achado.
-        var aberto = achadas ? (filhos[c.id] || []).some(function (f) { return achadas.has(f.id); }) || familiasDe(c.id).length > 0
-                             : abertos.has(c.id);
-        if (temDentro) {
-          var b = botao(aberto ? "▾" : "▸", "abre", function () {
-            if (abertos.has(c.id)) abertos.delete(c.id); else abertos.add(c.id);
-            mostrarArvore();
-          });
-          b.setAttribute("aria-label", (aberto ? "Fechar " : "Abrir ") + c.nome);
-          b.setAttribute("aria-expanded", aberto);
-          b.disabled = !!achadas;
-          linha.appendChild(b);
-        } else linha.appendChild(el("span", "abre", "·"));
-        linha.appendChild(el("span", "nome", c.nome));
-        linha.appendChild(el("small", "", c.id + (totais[c.id] ? " · " + totais[c.id] + " família(s)" : "")
-          + (c.aceita ? " · aceita família" : "") + (c.ativa ? "" : " · inativa") + (c.sistema ? " · do Consinco" : "")));
-        if (comSugestao[c.id]) linha.appendChild(el("span", "selo pendente", "sugestão"));
+        var aberto = temDentro && (achadas
+          ? (filhos[c.id] || []).some(function (f) { return achadas.has(f.id); }) || familiasDe(c.id).length > 0
+          : abertos.has(c.id));
+        var etiquetas = [];
+        if (c.sistema) etiquetas.push(["do Consinco"]);
+        if (!c.ativa) etiquetas.push(["inativa"]);
+        if (comSugestao[c.id]) etiquetas.push(["sugestão", "pendente"]);
+        var classes = [];
+        if (!c.ativa) classes.push("inativa");
+        if (!totais[c.id]) classes.push("vazia");
+        if (destaque === c.id) classes.push("destaque");
+        var li = el("li"), linha = no({
+          chave: temDentro ? c.id : undefined, aberto: aberto, classe: classes.join(" "), nome: c.nome, numero: c.id,
+          icone: c.aceita ? "folha" : "pasta", etiquetas: etiquetas, total: totais[c.id],
+          dica: c.aceita ? "Último nível: aceita família" : "Só tem categorias dentro"
+        });
+        linha.id = "cat-" + c.id;
         li.appendChild(linha);
         if (aberto) {
           var dentro = nivel(c.id);
@@ -195,22 +229,21 @@
 
     var raiz = nivel(null), sem = familiasDe(null);
     if (sem.length) {
-      var li = el("li"), abertoSem = palavras.length > 0 || abertos.has("sem"), linha = el("div", "no");
-      linha.appendChild(botao(abertoSem ? "▾" : "▸", "abre", function () {
-        if (abertos.has("sem")) abertos.delete("sem"); else abertos.add("sem");
-        mostrarArvore();
-      }));
-      linha.appendChild(el("span", "nome", "Famílias sem categoria"));
-      linha.appendChild(el("small", "", sem.length + " família(s)"));
-      li.appendChild(linha);
+      // Primeiro da lista: é o que falta classificar.
+      var li = el("li"), abertoSem = palavras.length > 0 || abertos.has("sem");
+      li.appendChild(no({ chave: "sem", aberto: abertoSem, classe: "sem-categoria", icone: "pasta",
+                          nome: "Famílias sem categoria", total: sem.length }));
       if (abertoSem) { var ul = el("ul"); sem.forEach(function (f) { ul.appendChild(itemFamilia(f)); }); li.appendChild(ul); }
-      raiz.appendChild(li);
+      raiz.insertBefore(li, raiz.firstChild);
     }
     caixa.replaceChildren(raiz.childNodes.length ? raiz : el("p", "dica", categorias.length
       ? "Nada encontrado." : "Nenhuma categoria ainda. Clique em “Ler a árvore do Consinco”."));
     var ativas = categorias.filter(function (c) { return c.ativa; }).length;
+    var classificadas = familias.filter(function (f) { return f.categoria !== null; }).length;
+    function n(v) { return v.toLocaleString("pt-BR"); }
     document.getElementById("contagem-arvore").textContent = categorias.length
-      ? ativas + " ativa(s), " + (categorias.length - ativas) + " inativa(s)" : "";
+      ? n(ativas) + " ativas, " + n(categorias.length - ativas) + " inativas · " + n(classificadas) + " de "
+        + n(familias.length) + " famílias classificadas" : "";
   }
 
   function mostrarNaArvore(id) {
