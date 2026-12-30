@@ -281,6 +281,10 @@ O produto só traz os ids (`itensImpostosFederais`). `GET /v1/fiscal/impostos-fe
 - O `codigo` se repete entre CSTs (415 e 4 aparecem com `naturezaCST` 2 e 4): o par código + CST de saída do PIS ou
   COFINS é que identifica a natureza.
 - `naturezaCST` e `codigo` são inteiros: o VF tem `4` onde a tabela da EFD tem `"004"`. Compare como número.
+- O código pode ser genérico (visto em 29/12/2026): perfumaria, higiene e medicamentos vêm com `2` ("Revenda de fármacos e
+  perfumarias"), não com 202 ou 201. O Consinco não salva a família na tela com o 002: troque pelo NCM.
+- `codigo` = `tabelaAuxiliarPCItens.codigo` do Consinco; `naturezaCST` = CST de saída, que no Consinco só aparece pela
+  tabela: 4.3.10 = 02 e 04, 4.3.11 = 03 e 04, 4.3.12 = 05, 4.3.13 = 06, 4.3.14 = 07 (Confirmado, 29/12/2026).
 - No CST 4, o VF junta numa lista só códigos que a EFD separa em duas tabelas (4.3.10 e 4.3.11).
 
 ## Preço de venda

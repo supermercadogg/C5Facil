@@ -145,6 +145,7 @@ sem apagar o que o operador mudou.
 | `familia_lista_venda` / `_status` | 1 / A | Lista de venda obrigatória da família |
 | `familia_vasilhame` | N | Sem o campo, a API grava `I` |
 | `familia_checa_peso`, `familia_fator_atendimento`, `familia_margem_lucro`, `produto_processo_fabricacao` | conforme a instalação | Campos fixos do cadastro |
+| `natureza_troca` | 2=202: 3303 3304 3305 3306 3307 3401 96032100; 2=201: 3001 a 3006 | Troca o código genérico de natureza da receita da origem pelo NCM; o genérico nunca é gravado |
 | `ncm_inexistente` | impedir | `impedir`: família nova com NCM inexistente ou inativo não é aprovada; `avisar`: só avisa |
 | `pis_cofins_tabela_vf` / `pis_cofins_regime_vf` | conforme a instalação | Tabela e regime do VF de onde vêm os CSTs |
 | `embalagem_sigla_padrao` | UN | Sigla quando a unidade não tem equivalência |

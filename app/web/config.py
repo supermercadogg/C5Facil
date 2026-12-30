@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 from app import models as m
+from app.importacao import natureza
 from app.parametros import PADROES, TIPOS_EQUIVALENCIA
 from app.web.base import avisar, operador, tela
 
@@ -26,6 +27,12 @@ async def configuracoes(request: Request, _=Depends(operador), s: AsyncSession =
 @rotas.post("")
 async def salvar(request: Request, _=Depends(operador), s: AsyncSession = Depends(db.sessao)):
     form = await request.form()
+    try:
+        natureza.regras_de_troca(str(form.get("natureza_troca") or ""))
+    except ValueError as e:
+        avisar(request, f"Nada foi salvo: não deu para entender esta parte de natureza_troca: {e}. Use o formato "
+                        "2=202: 3303 3305; 2=201: 3004.", "erro")
+        return RedirectResponse("/configuracoes", status_code=303)
     for p in (await s.scalars(select(m.Parametro))).all():
         if p.chave in form and p.chave in PADROES:
             p.valor = str(form[p.chave]).strip()

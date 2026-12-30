@@ -168,7 +168,8 @@ CAMPOS: dict[str, dict] = {
         "obs": "Só para família nova. A tabela vem do CST de saída do PIS (sem ele, o da COFINS): 4.3.10 (02 e 04), "
                "4.3.11 (03 e 04), 4.3.12 (05), 4.3.13 (06), 4.3.14 (07), 4.3.15 (08), 4.3.16 (09), 4.3.17 (02). A "
                "proposta vem com o item de mesmo código do VF (comparado como número: 4 = 004); com mais de um, o "
-               "operador escolhe. CST que usa natureza não é aprovado sem ela. SMProdutos: vai num PATCH logo depois "
+               "operador escolhe. Código genérico (o 2 do VF) é trocado pelo NCM, no parâmetro natureza_troca (2 = 202 na "
+               "perfumaria, 201 no medicamento), e nunca vai como veio. CST que usa natureza não é aprovado sem ela. SMProdutos: vai num PATCH logo depois "
                "do produto; se falhar, o botão Completar o cadastro confere e tenta de novo.",
     },
     "vf:natureza_receita": {
@@ -424,6 +425,8 @@ CAMPOS: dict[str, dict] = {
     "param:familia_lista_venda_status": {"vf": [], "consinco": [(C_LISTA, "status")]},
     "param:familia_vasilhame": {"vf": [], "consinco": _c("dadosFamilia.IndicadorVasilhame")},
     "param:pis_cofins_tabela_vf": {"vf": [(VF_IMPOSTO, "impostoFederal<tabela>")], "consinco": []},
+    "param:natureza_troca": {"vf": [(VF_PRODUTO, "naturezaDeImpostoFederalId, ncmId")],
+                             "consinco": [(C_FAMILIA, "codNatRec, seqNatRec")]},
     "param:pis_cofins_regime_vf": {"vf": [(VF_IMPOSTO, "cstEntrada<regime>, cstSaida<regime>")], "consinco": []},
     "param:embalagem_sigla_padrao": {"vf": [], "consinco": _c("dadosFamilia.embalagem[0].SiglaEmbalagem")},
     "param:fornecedor_cnpj_padrao": {"vf": [], "consinco": _c("dadosFamilia.fornecedores[0].cnpj")},

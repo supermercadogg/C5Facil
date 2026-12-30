@@ -66,6 +66,12 @@ PADROES: dict[str, tuple[str, str]] = {
         "impedir = a proposta não é aprovada até o NCM ser corrigido ou cadastrado no Consinco; avisar = só avisa. "
         "O Consinco grava assim mesmo, mas isso atrapalha outras funções dele.",
     ),
+    "natureza_troca": (
+        "2=202: 3303 3304 3305 3306 3307 3401 96032100; 2=201: 3001 3002 3003 3004 3005 3006",
+        "Natureza da receita genérica do Varejo Fácil que precisa virar outra no Consinco, conforme o NCM (CST de saída "
+        "02 e 04). Formato: código no Varejo Fácil = código no Consinco: começos de NCM; separe as trocas com ponto e "
+        "vírgula. Ex.: 2=202: 3303 3305. O código com troca nunca é gravado: com NCM fora da lista, o operador escolhe.",
+    ),
     "pis_cofins_tabela_vf": (
         "Geral",
         "De qual tabela do imposto federal do Varejo Fácil vêm os CSTs de PIS e COFINS: Geral, Varejo, Atacado ou Simples.",

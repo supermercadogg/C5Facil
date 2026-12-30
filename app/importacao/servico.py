@@ -555,7 +555,7 @@ async def campos_da_fonte(s: AsyncSession, proposta: m.Proposta, fonte: FontePro
         **csts_da_fonte(item, params),
     }
     # A natureza da receita do VF, na tabela do CST de saída (vazio se o código não decide sozinho).
-    campos["natureza_receita"] = await natureza.proposta(consinco, campos, item.natureza_receita)
+    campos["natureza_receita"] = await natureza.proposta(consinco, campos, item.natureza_receita, params)
     if item.qtd_compra and item.qtd_compra != 1:
         unidade_compra = await equivalente(s, "unidade", fonte.nome, item.unidade_compra)
         campos["embalagem_compra_sigla"] = unidade_compra or item.unidade_compra
@@ -895,7 +895,7 @@ async def aprovar_e_gravar(
     natureza_aprovada = None
     if "dadosFamilia" in payload:
         # Num cadastro pelo CadastrosEstruturais já começado, a família já existe: a natureza não é cobrada de novo.
-        natureza_aprovada, erro = await natureza.aprovada(consinco, campos,
+        natureza_aprovada, erro = await natureza.aprovada(consinco, campos, params,
                                                          obrigatoria=not estruturais.iniciado(proposta.aprovada))
         if erro:
             raise ErroValidacao({"natureza_receita": f"{erro} Nada foi gravado."})

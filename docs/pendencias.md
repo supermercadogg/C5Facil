@@ -211,6 +211,22 @@ e decisões que dependem da equipe. Os resultados dos testes já feitos estão e
      [resumo](testes-postman/varejofacil_get_natureza-impostos-federais.txt)) o código 918 é o id 7010, e não há id
      918. O código se repete entre CSTs (415 está no CST 2 e no 4), então o par código + CST de saída é que identifica
      a natureza, como no Consinco. O VF tem o código 4 e o Consinco tem "004": a comparação tem que ser numérica.
+   - **Código genérico (29/12/2026):** os produtos de NCM 33xx, 3401, 9603 e 3004 vêm do VF com a natureza 2, e a 4.3.10
+     tem o item "002" (Revenda de fármacos e perfumarias). A API gravou, mas a tela recusou salvar a família ("O código
+     NCM ..., não é válido com o CST de Saída 04 e a Tabela: 4.3.10 - Item: 002"). As famílias que a equipe tem na tela
+     usam 202. O parâmetro `natureza_troca` troca pelo NCM. A confirmar: se a tela salva com o 202, e a lista de NCMs
+     com o fiscal. A mesma recusa veio na 4.3.13 com os itens 128 (NCM 34011190) e 129 (NCM 33069000), do VF: falta o
+     vínculo NCM x item no cadastro de NCM (rota `tabela-pis-cofins-itens-ncm`, GET e POST, não testada). O código 1
+     (NCM 2207, 18 produtos) também parece genérico e não tem troca.
+     A lista completa do VF (lida em 29/12/2026, 474 itens, nenhum par `codigo` + `naturezaCST` repetido) confirma a
+     troca: no CST 4, 2 = "Revenda de fármacos e perfumarias - Alíquota zero", 201 = "Produtos Farmacêuticos" e 202 =
+     "Produtos de Perfumaria, de Toucador ou de Higiene Pessoal". Os 199, 299, 399 e 499 repetem a descrição de 1, 2, 3
+     e 4. O 299 não foi escolhido: num fórum do SPED, um usuário diz que o validador não o aceita mais. A confirmar com
+     o fiscal.
+   - **Relação VF x Consinco (confirmada pela equipe em 29/12/2026):** `codigo` do `natureza-impostos-federais` =
+     `tabelaAuxiliarPCItens.codigo` do `tabela-pis-cofins`; `naturezaCST` = CST de saída, sem campo equivalente no
+     Consinco. As tabelas: 4.3.10 = 02 e 04; 4.3.11 = 03 e 04; 4.3.12 = 05; 4.3.13 = 06; 4.3.14 = 07. É o que está em
+     `CSTS_DA_TABELA` (`app/importacao/natureza.py`), que tem ainda 4.3.15 a 4.3.17, pela descrição das tabelas.
    - Caminho, conferido com a família 281: código do VF (918) + CST de saída do PIS no VF (06) → tabela do CST no
      Consinco (4.3.13) → item de mesmo código → `codNatRec` = 918 e `seqNatRec` = `idItem` (530).
 

@@ -46,6 +46,9 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e
 
 ### Corrigido
 
+- Natureza da receita da perfumaria, da higiene e dos medicamentos: o Varejo Fácil traz o código genérico 2, e o C5Facil
+  gravava o 002, com o qual a tela do Consinco não salva a família. Agora ele vira 202 ou 201, conforme o NCM (parâmetro
+  novo `natureza_troca`). Com NCM fora da lista, o operador escolhe, e a aprovação com o 002 é recusada.
 - Depois de uma atualização, o navegador podia continuar com o arquivo de estilos antigo e mostrar uma tela nova sem
   formatação. O endereço do arquivo agora muda junto com o conteúdo.
 - Listagem: algumas famílias apareciam só com o número, sem nome nem dados fiscais (940 e 1140 em 23/12/2026). A leitura

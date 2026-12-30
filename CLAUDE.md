@@ -115,6 +115,10 @@ Lê de fontes externas (hoje só o VF) e grava no Consinco pelas APIs, sempre co
   operador escolhe. CST que usa natureza não é aprovado sem ela. Na família vai `codNatRec` = código (número) e
   `seqNatRec` = `idItem`: no `smprodutos`, num `PATCH /api/v1/Familia` só dela, logo depois do produto
   (`AJUSTES_FAMILIA`; o SMProdutos não tem os campos); no `estruturais`, no POST da família.
+  Código genérico (desde 29/12/2026): o VF traz a natureza 2 em perfumaria, higiene e medicamentos, e a 4.3.10 tem o item
+  "002", que a API aceita, mas a tela do Consinco não salva a família com ele. O parâmetro `natureza_troca` troca pelo
+  NCM (2 vira 202 na perfumaria e higiene, 201 no medicamento). Código que tem troca nunca é gravado como veio: com NCM
+  fora da lista, o operador escolhe.
 - NCM: o C5Facil procura o NCM no `GET /api/v1/Ncm` do CadastrosEstruturais ao abrir a proposta (aviso ao lado do
   campo; se existir, não mostra nada) e de novo ao aprovar. O Consinco aceita família com NCM que não existe, mas isso
   atrapalha outras funções da tela dele. Por isso, com o parâmetro `ncm_inexistente` = impedir (padrão), família nova

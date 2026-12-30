@@ -5,7 +5,13 @@ A família guarda o código do item em codNatRec (como número: "004" vira 4) e 
 aparece em mais de uma tabela; quem diz a tabela é o CST de saída do PIS/COFINS. O produto do VF traz só o código
 (naturezaDeImpostoFederalId, apesar do nome), e a proposta procura o item de mesmo código nas tabelas do CST.
 Testes de 02/12/2026 em docs/testes-postman (família 281: código 918, idItem 530, tabela 4.3.13, CST 06).
+
+Código genérico do VF (29/12/2026): os produtos de perfumaria e os medicamentos vêm com a natureza 2, e a 4.3.10 do
+Consinco tem o item "002", mas a tela de lá não salva a família com ele. O parâmetro natureza_troca diz por qual código
+trocar, pelo NCM (2 vira 202 na perfumaria e 201 no medicamento). Código que tem troca nunca é gravado como veio.
 """
+
+import re
 
 from app.conectores.consinco import SessaoConsinco
 from app.conectores.erros import ErroConector, SessaoExpirada
@@ -22,6 +28,8 @@ CSTS_DA_TABELA = {
     "4.3.16": ("09",),  # suspensão
     "4.3.17": ("02",),  # outros produtos com alíquotas diferenciadas
 }
+CSTS_DA_TROCA = CSTS_DA_TABELA["4.3.10"]  # os códigos genéricos que o parâmetro natureza_troca troca são da 4.3.10
+_REGRA = re.compile(r"\s*(\d{1,3})\s*=\s*(\d{1,3})\s*:\s*(\d{2,8}(?:[\s,]+\d{2,8})*)[\s,]*")
 DESCRICAO_MAX = 110  # caracteres da descrição na lista da tela (a do SPED chega a 500)
 
 
@@ -46,6 +54,42 @@ def tabelas_do_cst(tabelas: list[dict], cst: str) -> list[dict]:
     """As tabelas do Consinco (com os itens) que valem para o CST, na ordem do SPED."""
     por_codigo = {str(t.get("codigo") or "").strip(): t for t in tabelas}
     return [por_codigo[c] for c, csts in CSTS_DA_TABELA.items() if cst in csts and c in por_codigo]
+
+
+def regras_de_troca(texto: str | None) -> list[tuple[int, int, str]]:
+    """O parâmetro natureza_troca ("2=202: 3303 3305; 2=201: 3004") em (código do VF, código no Consinco, começo do
+    NCM). ValueError com a parte que não dá para entender."""
+    regras = []
+    for parte in str(texto or "").split(";"):
+        if not parte.strip():
+            continue
+        achado = _REGRA.fullmatch(parte)
+        if not achado:
+            raise ValueError(parte.strip())
+        de, para, ncms = achado.groups()
+        regras += [(int(de), int(para), ncm) for ncm in re.split(r"[\s,]+", ncms)]
+    return regras
+
+
+def _regras(params: dict | None) -> list[tuple[int, int, str]]:
+    try:
+        return regras_de_troca((params or {}).get("natureza_troca"))
+    except ValueError as e:  # a tela de Configurações não deixa salvar assim; só mexendo direto no banco
+        raise ErroConector(f"O parâmetro natureza_troca está errado em Configurações: {e}") from e
+
+
+def tem_troca(codigo, cst: str, regras: list[tuple[int, int, str]]) -> bool:
+    return cst in CSTS_DA_TROCA and any(de == numero(codigo) for de, _, _ in regras)
+
+
+def trocar(codigo_vf: str, ncm: str, cst: str, regras: list[tuple[int, int, str]]) -> str:
+    """O código do VF depois da troca pelo NCM (o começo mais longo decide). Vazio se o código tem troca, mas não para
+    este NCM: o operador escolhe. Sem troca, o próprio código."""
+    if not tem_troca(codigo_vf, cst, regras):
+        return codigo_vf
+    ncm = re.sub(r"\D", "", str(ncm or ""))
+    achadas = [(len(comeco), para) for de, para, comeco in regras if de == numero(codigo_vf) and ncm.startswith(comeco)]
+    return str(max(achadas)[1]) if achadas else ""
 
 
 def _itens(tabela: dict) -> list[dict]:
@@ -88,8 +132,27 @@ def opcoes(tabelas: list[dict]) -> list[dict]:
     } for t in tabelas]
 
 
-def aviso(tabelas: list[dict], cst: str, escolhido: str, codigo_vf: str, vf_lido: bool) -> str | None:
+def _erro_generico(codigo) -> str:
+    return (f"O Consinco não salva a família com a natureza {codigo}, que é genérica. Escolha na lista a do tipo do "
+            "produto (ex.: 202 = perfumaria e higiene; 201 = medicamentos).")
+
+
+def aviso(tabelas: list[dict], cst: str, escolhido: str, codigo_vf: str, vf_lido: bool, ncm: str = "",
+          regras: list[tuple[int, int, str]] = ()) -> str | None:
     """O que a tela diz ao lado da lista, ou None se está tudo certo."""
+    if tem_troca(codigo_vf, cst, regras):
+        trocado = trocar(codigo_vf, ncm, cst, regras)
+        if not trocado and not escolhido:
+            return (f"No Varejo Fácil a natureza é a {codigo_vf}, genérica, e não há troca para o NCM {ncm or '(vazio)'} em "
+                    "Configurações (natureza_troca). Escolha na lista a do tipo do produto.")
+        achado = por_id(tabelas, escolhido) if escolhido else None
+        if achado and tem_troca(achado[1].get("codigo"), cst, regras):
+            return _erro_generico(achado[1].get("codigo"))
+        if achado and trocado and numero(trocado) != numero(achado[1].get("codigo")):
+            return f"Para o NCM {ncm}, a natureza combinada em Configurações é a {trocado}."
+        if achado:
+            return None
+        codigo_vf = trocado or codigo_vf
     if escolhido:
         achado = por_id(tabelas, escolhido)
         if achado is None:
@@ -112,20 +175,21 @@ def aviso(tabelas: list[dict], cst: str, escolhido: str, codigo_vf: str, vf_lido
     return f"Escolha a natureza na lista: o CST de saída {cst} pede uma (no Varejo Fácil é a {codigo_vf})."
 
 
-async def proposta(consinco: SessaoConsinco, campos: dict, codigo_vf: str) -> str:
+async def proposta(consinco: SessaoConsinco, campos: dict, codigo_vf: str, params: dict | None = None) -> str:
     """O idItem que a proposta traz preenchido (vazio se o CST não usa natureza ou o código não decide sozinho)."""
     cst = cst_de_saida(campos)
     if not codigo_vf or not usa_natureza(cst):
         return ""
     try:
-        return proposta_do_vf(tabelas_do_cst(await consinco.tabelas_pis_cofins(), cst), codigo_vf)
+        codigo = trocar(codigo_vf, campos.get("ncm", ""), cst, _regras(params))
+        return proposta_do_vf(tabelas_do_cst(await consinco.tabelas_pis_cofins(), cst), codigo) if codigo else ""
     except SessaoExpirada:
         raise
     except ErroConector:
         return ""  # a tela diz o que houve (para_tela)
 
 
-async def para_tela(consinco: SessaoConsinco, campos: dict, dados_fonte: dict | None) -> dict:
+async def para_tela(consinco: SessaoConsinco, campos: dict, dados_fonte: dict | None, params: dict | None = None) -> dict:
     """{"cst", "tabelas" (a lista, vazia se não há o que escolher), "aviso", "mensagem" (quando não há lista)}."""
     cst = cst_de_saida(campos)
     tela = {"cst": cst, "tabelas": [], "aviso": None, "mensagem": ""}
@@ -134,6 +198,7 @@ async def para_tela(consinco: SessaoConsinco, campos: dict, dados_fonte: dict | 
                             else "sem CST de saída de PIS/COFINS, não vai.")
         return tela
     try:
+        regras = _regras(params)
         do_cst = tabelas_do_cst(await consinco.tabelas_pis_cofins(), cst)
     except SessaoExpirada:
         raise
@@ -147,11 +212,13 @@ async def para_tela(consinco: SessaoConsinco, campos: dict, dados_fonte: dict | 
     dados = dados_fonte or {}
     tela["tabelas"] = opcoes(do_cst)
     tela["aviso"] = aviso(do_cst, cst, str(campos.get("natureza_receita") or "").strip(),
-                          str(dados.get("natureza_receita") or ""), "natureza_receita" in dados)
+                          str(dados.get("natureza_receita") or ""), "natureza_receita" in dados,
+                          str(campos.get("ncm") or "").strip(), regras)
     return tela
 
 
-async def aprovada(consinco: SessaoConsinco, campos: dict, *, obrigatoria: bool) -> tuple[dict | None, str | None]:
+async def aprovada(consinco: SessaoConsinco, campos: dict, params: dict | None = None, *,
+                   obrigatoria: bool) -> tuple[dict | None, str | None]:
     """A natureza aprovada, conferida no Consinco (leitura nova, sem a cópia da tela). Devolve ({"valor" (código, como
     no Consinco), "id_item", "tabela"} ou None se não vai, erro para o operador ou None)."""
     cst = cst_de_saida(campos)
@@ -170,5 +237,7 @@ async def aprovada(consinco: SessaoConsinco, campos: dict, *, obrigatoria: bool)
     if achado is None:
         return None, f"A natureza escolhida não é das tabelas do CST de saída {cst}. Escolha de novo na lista."
     tabela, item = achado
+    if obrigatoria and tem_troca(item.get("codigo"), cst, _regras(params)):  # família que ainda vai ser criada
+        return None, _erro_generico(str(item.get("codigo") or "").strip())
     return {"valor": str(item.get("codigo") or "").strip(), "id_item": item["idItem"],
             "tabela": str(tabela.get("codigo") or "")}, None

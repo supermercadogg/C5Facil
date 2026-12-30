@@ -372,7 +372,8 @@ def _tabela(id_, codigo, descricao, itens):
 TABELAS_PIS_COFINS = [
     _tabela(1, "4.3.5", "Código de Contribuição Social Apurada", [(1, "01", "Contribuição não-cumulativa")]),
     _tabela(6, "4.3.10", "Produtos Sujeitos à Incidência Monofásica - Alíquotas Diferenciadas (CST 02 e 04)", [
-        (424, "004", "Revenda de bebidas frias - Alíquota zero"), (89, "202", "Perfumaria e higiene pessoal"),
+        (424, "004", "Revenda de bebidas frias - Alíquota zero"),
+        (426, "002", "Revenda de fármacos e perfumarias - Alíquota zero"), (88, "201", "Produtos farmacêuticos"), (89, "202", "Perfumaria e higiene pessoal"),
         (60, "101", "Gasolinas, exceto de aviação")]),
     _tabela(7, "4.3.11", "Produtos Sujeitos à Incidência Monofásica - Alíquotas por Unidade de Medida (CST 03 e 04)", [
         (120, "101", "Gasolinas, exceto de aviação (por m3)")]),

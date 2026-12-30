@@ -281,6 +281,13 @@ como número (4 = "004").
 - O SMProdutos **não tem** os campos (nem no POST do produto, nem no PUT da família).
 - **Só na documentação:** `codNatRec` e `seqNatRec` no `POST /api/v1/Familia` do CadastrosEstruturais.
 
+**A API aceita natureza que a tela recusa** (**Confirmado**, 29/12/2026, 26.07.020): o PATCH gravou os itens 002 (4.3.10) e
+128 e 129 (4.3.13), mas a tela da família não salva mais nada nela enquanto o NCM não estiver vinculado ao item: "O código
+NCM 33051000, não é válido com o CST de Saída 04 e a Tabela: 4.3.10 - Item: 002 ... Favor realizar a manutenção das
+Tabelas Auxiliares - PIS/COFINS, na aplicação NCM do menu Cadastro!". Os itens 001 a 00x da 4.3.10 são genéricos de
+revenda; em perfumaria e higiene, as famílias feitas na tela usam o 202. **Só na documentação:** `POST` da mesma rota
+abaixo (`idTabelaAuxiliar`, `idItem`, `codigoNCM`) cria o vínculo.
+
 **Não testado:** `GET .../Tributacao/tabela-pis-cofins-itens-ncm?CodigoNCM=22030000` (campos `idItem`,
 `codigoNCM`, `codigoNCMNumerico`): pode dizer quais naturezas valem para um NCM (os itens têm `indUtilizaNCM`).
 

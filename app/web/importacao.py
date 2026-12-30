@@ -201,7 +201,7 @@ async def _formulario(request, s, proposta, cred, campos=None, erros=None, statu
         situacao_forn, campos_forn = await _situacao_fornecedor(
             s, proposta, consinco, campos.get("fornecedor_cnpj", ""), params, campos_forn)
         aviso_ncm = await servico.aviso_ncm(consinco, campos.get("ncm", ""), params)
-        natureza = await servico.natureza.para_tela(consinco, campos, proposta.dados_fonte)
+        natureza = await servico.natureza.para_tela(consinco, campos, proposta.dados_fonte, params)
     na_lista = proposta.lote.tipo == lista.TIPO
     if proposta.dados_fonte:
         notas_fornecedores = await nfe.dos_fornecedores(s, item_de(proposta.dados_fonte))
